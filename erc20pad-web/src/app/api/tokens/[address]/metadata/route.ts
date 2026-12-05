@@ -7,7 +7,7 @@ import { cfg } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
-export function metadataMessage(token: string, p: unknown) {
+function metadataMessage(token: string, p: unknown) {
   return `ERC20PAD token metadata\ntoken:${token.toLowerCase()}\npayload:${keccak256(toBytes(JSON.stringify(p)))}`;
 }
 

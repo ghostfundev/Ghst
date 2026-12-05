@@ -1,11 +1,21 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import type { NextConfig } from "next";
-import { IgnorePlugin } from "webpack";
+
+// wagmi/connectors re-exports the Base account connector, which imports the
+// optional @x402/* packages. We only use injected(), so ignore those requests.
+const ignoreOptionalX402 = {
+  apply(compiler: any) {
+    compiler.hooks.normalModuleFactory.tap("IgnoreOptionalX402", (nmf: any) => {
+      nmf.hooks.beforeResolve.tap("IgnoreOptionalX402", (data: any) => {
+        if (typeof data.request === "string" && data.request.startsWith("@x402/")) return false;
+      });
+    });
+  },
+};
 
 const nextConfig: NextConfig = {
   webpack: (config) => {
-    // wagmi/connectors re-exports the Base account connector, which pulls
-    // @coinbase/cdp-sdk -> optional @x402/* packages. We only use injected().
-    config.plugins.push(new IgnorePlugin({ resourceRegExp: /^@x402\// }));
+    config.plugins.push(ignoreOptionalX402);
     return config;
   },
 };
