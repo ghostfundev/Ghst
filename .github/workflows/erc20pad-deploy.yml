@@ -37,9 +37,19 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build (OpenNext)
-        run: npx opennextjs-cloudflare build
+        run: |
+          set -o pipefail
+          npx opennextjs-cloudflare build 2>&1 | tee build.log
         env:
           DATABASE_URL: "postgresql://build:build@127.0.0.1:5432/build"
+
+      - name: Publish build log on failure
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: erc20pad-log-${{ github.run_number }}
+          name: erc20pad build log #${{ github.run_number }}
+          files: erc20pad-web/build.log
 
       - name: Package
         run: |
