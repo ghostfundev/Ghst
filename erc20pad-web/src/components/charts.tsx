@@ -30,6 +30,69 @@ export function LineChart({ series, height = 180, format = fmtUsd }: { series: {
   );
 }
 
+/** Open-source fallback chart (lightweight-charts). Bars come from /api/candles; API times are ms, the library wants seconds. */
+function LWChart({ token, unit, interval, height }: { token: string; unit: "usd" | "quote"; interval: string; height: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [empty, setEmpty] = useState(false);
+
+  useEffect(() => {
+    let disposed = false;
+    let chart: any = null;
+    let candles: any = null;
+    let volume: any = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const load = async () => {
+      try {
+        const from = Math.floor(Date.now() / 1000) - 86400 * 30;
+        const r = await fetch(`/api/candles?token=${token}&resolution=${interval}&unit=${unit}&from=${from}`);
+        if (!r.ok) return;
+        const j = await r.json();
+        const bars = (j.bars || []) as { time: number; open: number; high: number; low: number; close: number; volume: number }[];
+        if (disposed || !candles || !volume) return;
+        setEmpty(bars.length === 0);
+        candles.setData(bars.map((b) => ({ time: Math.floor(b.time / 1000), open: b.open, high: b.high, low: b.low, close: b.close })));
+        volume.setData(bars.map((b) => ({ time: Math.floor(b.time / 1000), value: b.volume, color: b.close >= b.open ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)" })));
+        chart?.timeScale().fitContent();
+      } catch {
+        /* keep the previous render */
+      }
+    };
+
+    (async () => {
+      const lw: any = await import("lightweight-charts");
+      if (disposed || !box.current) return;
+      chart = lw.createChart(box.current, {
+        height,
+        autoSize: true,
+        layout: { background: { type: lw.ColorType.Solid, color: "transparent" }, textColor: "#8b95a5" },
+        grid: { vertLines: { color: "rgba(148,163,184,0.10)" }, horzLines: { color: "rgba(148,163,184,0.10)" } },
+        rightPriceScale: { borderColor: "rgba(148,163,184,0.25)" },
+        timeScale: { borderColor: "rgba(148,163,184,0.25)", timeVisible: true, secondsVisible: false },
+        crosshair: { mode: lw.CrosshairMode.Normal },
+      });
+      candles = chart.addCandlestickSeries({ upColor: "#22c55e", downColor: "#ef4444", borderVisible: false, wickUpColor: "#22c55e", wickDownColor: "#ef4444" });
+      volume = chart.addHistogramSeries({ priceFormat: { type: "volume" }, priceScaleId: "" });
+      volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      await load();
+      timer = setInterval(load, 10000);
+    })();
+
+    return () => {
+      disposed = true;
+      if (timer) clearInterval(timer);
+      chart?.remove();
+    };
+  }, [token, unit, interval, height]);
+
+  return (
+    <div className="relative">
+      <div ref={box} style={{ height }} className="neu-inset overflow-hidden" />
+      {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[12.5px] text-faint">No swaps indexed for this pool yet.</div>}
+    </div>
+  );
+}
+
 let libPromise: Promise<boolean> | null = null;
 function loadLibrary(): Promise<boolean> {
   if (libPromise) return libPromise;
@@ -97,11 +160,12 @@ export function TVChart({ token, name, height = 520 }: { token: string; name: st
       {lib === "ready" && <div ref={ref} style={{ height }} className="neu-inset overflow-hidden" />}
       {lib === "missing" && (
         <div className="space-y-4">
-          <Notice title="TradingView Advanced Charts library not installed">
-            ERC20PAD renders its chart exclusively with TradingView. The Advanced Charts library is licensed software and cannot be bundled: request access at
-            tradingview.com/advanced-charts, then copy its <span className="mono">charting_library</span> folder into <span className="mono">public/charting_library/</span>. The datafeed
-            (<span className="mono">src/lib/datafeed.ts</span>) is ready and serves real indexed OHLCV from this pool. Until then the raw indexed OHLCV bars are listed below - no substitute chart is drawn.
+          <Notice title="TradingView Advanced Charts not installed - using lightweight-charts">
+            This pool&apos;s real indexed OHLCV is charted with <b>lightweight-charts</b> (TradingView&apos;s open-source library, Apache-2.0).
+            To switch to Advanced Charts, request access at tradingview.com/advanced-charts and copy its <span className="mono">charting_library</span> folder
+            into <span className="mono">public/charting_library/</span> - the app picks it up automatically. No synthetic candles, no gap filling.
           </Notice>
+          <LWChart token={token} unit={unit} interval={interval} height={height} />
           <CandleTable bars={data?.bars} unit={unit} />
         </div>
       )}

@@ -46,7 +46,7 @@ export default function Docs() {
         <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Function</th><th>Caller</th><th>Effect</th></tr></thead><tbody>{priv.map(([f, c, e]) => <tr key={f}><td className="mono !whitespace-normal">{f}</td><td className="!whitespace-normal text-muted">{c}</td><td className="!whitespace-normal text-muted">{e}</td></tr>)}</tbody></table></div>
       </Panel>
       <Panel title="Charts & data">
-        <p className="text-[13px] leading-relaxed text-muted">TradingView Advanced Charts is the only chart UI; it is licensed and must be installed into <span className="mono">public/charting_library/</span>. ERC20PAD supplies the datafeed (<span className="mono">/api/candles</span>): OHLCV from indexed swaps of the token&apos;s single pool, in USD or quote units, no synthetic candles or gap filling. Public TradingView widgets cannot display custom on-chain tokens, so they are not used. Without the library the app lists raw indexed bars and says so.</p>
+        <p className="text-[13px] leading-relaxed text-muted">Charts render with lightweight-charts (TradingView&apos;s open-source library, Apache-2.0) out of the box. If the licensed TradingView Advanced Charts library is installed into <span className="mono">public/charting_library/</span>, the app switches to it automatically. ERC20PAD supplies the datafeed (<span className="mono">/api/candles</span>): OHLCV from indexed swaps of the token&apos;s single pool, in USD or quote units, no synthetic candles or gap filling. Public TradingView widgets cannot display custom on-chain tokens, so they are not used.</p>
       </Panel>
       <Panel title="Methodology">
         <ul className="space-y-2 text-[13px] leading-relaxed text-muted">
