@@ -1,0 +1,54 @@
+name: Build erc20pad web
+
+on:
+  push:
+    branches: [erc20pad-build]
+    paths:
+      - "erc20pad-web/**"
+      - ".github/workflows/erc20pad-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: erc20pad-web
+    env:
+      NEXT_PUBLIC_FACTORY_ADDRESS: "0xdEec187787a141abfe548aC04b9739F7D77De882"
+      NEXT_PUBLIC_DEV_BUY_CONTROLLER: "0xF380ae1D364023Ad51a5bA31ef8F876a0Ca3Ce6b"
+      NEXT_PUBLIC_LIQUIDITY_MANAGER: "0x0988b3622a4Aab66Df7212e783f7BFA27cD9Dae9"
+      NEXT_PUBLIC_LAUNCH_FEE_MANAGER: "0x577776F1e9ecc84a8BEF61fe5077d55893660f5c"
+      NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK: "12274386"
+      NEXT_PUBLIC_SEPOLIA_RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com"
+      SEPOLIA_RPC_URL: "https://ethereum-sepolia-rpc.publicnode.com"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Build (OpenNext)
+        run: npx opennextjs-cloudflare build
+        env:
+          DATABASE_URL: "postgresql://build:build@127.0.0.1:5432/build"
+
+      - name: Package
+        run: |
+          zip -qr erc20pad-opennext.zip .open-next wrangler.jsonc package.json
+
+      - name: Publish build artifact
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: erc20pad-build-${{ github.run_number }}
+          name: erc20pad build #${{ github.run_number }}
+          files: erc20pad-web/erc20pad-opennext.zip
+          body: OpenNext worker bundle for wrangler deploy.

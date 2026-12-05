@@ -1,0 +1,445 @@
+@import "tailwindcss";
+
+/* ───────── ERC20PAD design tokens: graphite neumorphism, dark by default, optional light ───────── */
+:root,
+[data-theme="dark"] {
+  --bg: #0d0e10;
+  --surf: #14161a;
+  --surf-hi: #1a1d21;
+  --surf-lo: #101215;
+  --sh-d: rgba(0, 0, 0, 0.62);
+  --sh-l: rgba(255, 255, 255, 0.04);
+  --bevel: rgba(255, 255, 255, 0.07);
+  --bevel-lo: rgba(0, 0, 0, 0.35);
+  --fg: #e8eaed;
+  --muted: #868c96;
+  --faint: #5b616b;
+  --line: #23262b;
+  --up: #62d4a0;
+  --down: #d9786f;
+  --warn: #d6b25e;
+  --silver-a: #f2f3f5;
+  --silver-b: #b9bec6;
+  --on-silver: #101113;
+  --grid: rgba(255, 255, 255, 0.028);
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #e5e7eb;
+  --surf: #e5e7eb;
+  --surf-hi: #eceef2;
+  --surf-lo: #dcdfe5;
+  --sh-d: rgba(139, 146, 160, 0.55);
+  --sh-l: rgba(255, 255, 255, 0.95);
+  --bevel: rgba(255, 255, 255, 0.85);
+  --bevel-lo: rgba(120, 128, 142, 0.25);
+  --fg: #181a1f;
+  --muted: #646b76;
+  --faint: #8d939d;
+  --line: #d0d4db;
+  --up: #17895a;
+  --down: #bb463e;
+  --warn: #9a7a1d;
+  --silver-a: #2a2d33;
+  --silver-b: #14161a;
+  --on-silver: #f4f5f7;
+  --grid: rgba(0, 0, 0, 0.04);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surf: var(--surf);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-warn: var(--warn);
+  --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html {
+  background: var(--bg);
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 44px 44px;
+  background-position: -1px -1px;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+::selection {
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 8px;
+}
+
+/* ───────── Neumorphic surfaces ───────── */
+.neu {
+  background: linear-gradient(145deg, var(--surf-hi), var(--surf));
+  border-radius: 14px;
+  box-shadow:
+    9px 9px 20px var(--sh-d),
+    -7px -7px 16px var(--sh-l),
+    inset 1px 1px 0 var(--bevel),
+    inset -1px -1px 0 var(--bevel-lo);
+}
+.neu-flat {
+  background: var(--surf);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.neu-inset {
+  background: var(--surf-lo);
+  border-radius: 10px;
+  box-shadow:
+    inset 4px 4px 9px var(--sh-d),
+    inset -3px -3px 8px var(--sh-l);
+}
+
+/* ───────── Buttons: extruded, dual shadow, bevel, hover elevation, inset on press, spring release ───────── */
+.btn {
+  --lift: 0px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  background: linear-gradient(145deg, var(--surf-hi), var(--surf));
+  box-shadow:
+    5px 5px 11px var(--sh-d),
+    -4px -4px 10px var(--sh-l),
+    inset 1px 1px 0 var(--bevel),
+    inset -1px -1px 0 var(--bevel-lo);
+  transform: translateY(var(--lift));
+  /* spring-based release */
+  transition:
+    transform 0.55s cubic-bezier(0.34, 1.7, 0.5, 1),
+    box-shadow 0.3s ease,
+    color 0.2s ease,
+    background 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:hover:not(:disabled) {
+  --lift: -1.5px;
+  box-shadow:
+    8px 9px 17px var(--sh-d),
+    -5px -5px 13px var(--sh-l),
+    inset 1px 1px 0 var(--bevel),
+    inset -1px -1px 0 var(--bevel-lo);
+}
+.btn:active:not(:disabled) {
+  --lift: 0.5px;
+  transform: translateY(0.5px) scale(0.985);
+  background: var(--surf-lo);
+  box-shadow:
+    inset 4px 4px 9px var(--sh-d),
+    inset -3px -3px 7px var(--sh-l);
+  transition:
+    transform 0.07s ease-out,
+    box-shadow 0.07s ease-out,
+    background 0.07s;
+}
+.btn:focus-visible,
+.field:focus-visible,
+.chip:focus-visible,
+a:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--fg) 55%, transparent);
+  outline-offset: 2px;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+.btn-lg {
+  height: 46px;
+  padding: 0 22px;
+  font-size: 13.5px;
+  border-radius: 11px;
+}
+.btn-primary {
+  color: var(--on-silver);
+  background: linear-gradient(150deg, var(--silver-a), var(--silver-b));
+  box-shadow:
+    5px 5px 12px var(--sh-d),
+    -4px -4px 10px var(--sh-l),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.55),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.18);
+}
+.btn-primary:active:not(:disabled) {
+  background: linear-gradient(150deg, var(--silver-b), var(--silver-a));
+  box-shadow:
+    inset 4px 4px 9px rgba(0, 0, 0, 0.35),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.25);
+}
+.btn-buy {
+  color: var(--up);
+}
+.btn-sell {
+  color: var(--down);
+}
+.btn-ghost {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+.btn-ghost:hover:not(:disabled) {
+  color: var(--fg);
+  box-shadow:
+    4px 4px 9px var(--sh-d),
+    -3px -3px 8px var(--sh-l),
+    inset 1px 1px 0 var(--bevel);
+  background: linear-gradient(145deg, var(--surf-hi), var(--surf));
+}
+.btn[aria-pressed="true"],
+.btn[data-active="true"] {
+  background: var(--surf-lo);
+  color: var(--fg);
+  box-shadow:
+    inset 4px 4px 9px var(--sh-d),
+    inset -3px -3px 7px var(--sh-l);
+}
+
+/* chips (small toggles) */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  transition: color 0.2s, background 0.2s, box-shadow 0.25s;
+}
+.chip:hover {
+  color: var(--fg);
+}
+.chip[data-active="true"] {
+  color: var(--fg);
+  background: var(--surf-lo);
+  box-shadow:
+    inset 3px 3px 7px var(--sh-d),
+    inset -2px -2px 6px var(--sh-l);
+}
+
+/* inputs */
+.field {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--surf-lo);
+  box-shadow:
+    inset 3px 3px 8px var(--sh-d),
+    inset -2px -2px 6px var(--sh-l);
+  transition: box-shadow 0.2s;
+}
+.field::placeholder {
+  color: var(--faint);
+}
+.field:focus {
+  outline: none;
+  box-shadow:
+    inset 3px 3px 8px var(--sh-d),
+    inset -2px -2px 6px var(--sh-l),
+    0 0 0 1px color-mix(in srgb, var(--fg) 35%, transparent);
+}
+textarea.field {
+  height: auto;
+  padding: 10px 12px;
+  resize: vertical;
+}
+select.field {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 30px;
+}
+input[type="range"] {
+  accent-color: var(--fg);
+}
+
+/* tables */
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.tbl th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 10px 12px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.tbl td {
+  padding: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  white-space: nowrap;
+}
+.tbl tbody tr {
+  transition: background 0.15s;
+}
+.tbl tbody tr:hover {
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+}
+.tbl .num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* skeleton + motion */
+.skel {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surf-lo) 25%, var(--surf-hi) 50%, var(--surf-lo) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes pagein {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-in {
+  animation: pagein 0.35s ease-out both;
+}
+@keyframes popin {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: popin 0.25s cubic-bezier(0.34, 1.4, 0.5, 1) both;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+/* restrained 3D geometry (hero) */
+.scene {
+  perspective: 1100px;
+  width: 260px;
+  height: 260px;
+}
+.cube {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: rotcube 36s linear infinite;
+}
+.cube .face {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--fg) 28%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--fg) 6%, transparent), transparent 60%);
+  backdrop-filter: blur(1px);
+}
+.cube .inner {
+  position: absolute;
+  inset: 70px;
+  transform-style: preserve-3d;
+}
+.cube .inner .face {
+  border-color: color-mix(in srgb, var(--up) 55%, transparent);
+  background: transparent;
+}
+@keyframes rotcube {
+  from {
+    transform: rotateX(-24deg) rotateY(0deg);
+  }
+  to {
+    transform: rotateX(-24deg) rotateY(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
