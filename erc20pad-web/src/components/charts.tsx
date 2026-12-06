@@ -51,6 +51,11 @@ function LWChart({ token, unit, interval, height }: { token: string; unit: "usd"
         const bars = (j.bars || []) as { time: number; open: number; high: number; low: number; close: number; volume: number }[];
         if (disposed || !candles || !volume) return;
         setEmpty(bars.length === 0);
+        const last = bars[bars.length - 1];
+        if (last && last.close > 0) {
+          const digits = Math.min(18, Math.max(4, Math.ceil(-Math.log10(last.close)) + 4));
+          candles.applyOptions({ priceFormat: { type: "price", precision: digits, minMove: Math.pow(10, -digits) } });
+        }
         candles.setData(bars.map((b) => ({ time: Math.floor(b.time / 1000), open: b.open, high: b.high, low: b.low, close: b.close })));
         volume.setData(bars.map((b) => ({ time: Math.floor(b.time / 1000), value: b.volume, color: b.close >= b.open ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)" })));
         chart?.timeScale().fitContent();
