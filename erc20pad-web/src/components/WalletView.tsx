@@ -6,6 +6,7 @@ import { usePublicClient } from "wagmi";
 import { cfg } from "@/lib/config";
 import { fmtNum, fmtPct, fmtPrice, fmtUsd, pnlColor, timeAgo } from "@/lib/format";
 import { useApi } from "@/lib/hooks";
+import { LoadError } from "./states";
 import { LineChart } from "./charts";
 import { Addr, Badge, Empty, Notice, Panel, Skeleton, SkeletonRows, Stat } from "./ui";
 
@@ -46,9 +47,10 @@ export function WalletBalances({ address }: { address: string }) {
 }
 
 export function WalletView({ address, sections = ["totals", "positions", "series", "trades"], showBalances = true }: { address: string; sections?: string[]; showBalances?: boolean }) {
-  const { data, isLoading, error } = useApi<any>(`/api/portfolio/${address}`, 20000);
+  const { data, isLoading, error, refetch } = useApi<any>(`/api/portfolio/${address}`, 20000);
   if (isLoading) return <div className="space-y-5"><Skeleton className="h-28 w-full" /><SkeletonRows /></div>;
-  if (error || !data) return <Panel><Empty title="Could not load wallet analytics">{String(error)}</Empty></Panel>;
+  if (error) return <LoadError error={error} onRetry={() => refetch()} what="wallet analytics" />;
+  if (!data) return <Panel><Empty title="No analytics for this wallet">Nothing has been indexed for this address yet.</Empty></Panel>;
   const T = data.totals;
   const open = data.positions.filter((p: any) => p.status === "open");
   const closed = data.positions.filter((p: any) => p.status === "closed");

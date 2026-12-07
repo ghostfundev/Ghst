@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { CHAIN_ID, MAINNET_CHAIN_ID } from "@/lib/config";
+import { friendlyError } from "@/lib/errors";
 import { short } from "@/lib/format";
 import { DEFAULT_SETTINGS, KEYS, useLocalStore, type Notice, type Settings } from "@/lib/store";
 import { Button } from "./ui";
@@ -39,7 +40,7 @@ export function ConnectButton() {
         <Button variant="primary" size="sm" loading={isPending} onClick={() => connect({ connector: connectors[0] })}>
           Connect wallet
         </Button>
-        {error && <span className="mt-1 max-w-56 text-right text-[10.5px] text-down">{/No provider|not found/i.test(error.message) ? "No browser wallet detected." : error.message.slice(0, 80)}</span>}
+        {error && <span className="mt-1 max-w-56 text-right text-[10.5px] text-down">{friendlyError(error, "The wallet could not be connected. Try again.")}</span>}
       </div>
     );
   const wrong = chainId !== CHAIN_ID;

@@ -8,6 +8,7 @@ import { devBuyAbi, factoryAbi } from "@/lib/abi";
 import { cfg, CHAIN_ID, explorerTx, MAX_DEV_BUY_TOKENS, quoteByAddress, TOTAL_SUPPLY } from "@/lib/config";
 import { fmtNum, timeAgo } from "@/lib/format";
 import { useApi, useTx } from "@/lib/hooks";
+import { LoadError } from "@/components/states";
 import { TxStatus } from "@/components/TxStatus";
 import { Addr, Badge, Button, ErrorBox, Field, Input, Notice, PageHeader, Panel, Skeleton } from "@/components/ui";
 
@@ -53,9 +54,10 @@ export default function DevBuyPage() {
   };
   const skip = async () => { const r = await tx.run("Skip Dev Buy", { address: cfg.devBuyController!, abi: devBuyAbi, functionName: "skipDevBuy", args: [t] }); if (r) { fetch("/api/indexer", { method: "POST" }); reads.refetch(); } };
 
-  if (!cfg.devBuyController) return <Panel><p className="text-[13px] text-muted">Contracts are not configured.</p></Panel>;
+  if (!cfg.devBuyController) return <Panel><p className="text-[13px] text-muted">Dev Buy is not configured in this environment.</p></Panel>;
   if (reads.isLoading) return <Skeleton className="h-72 w-full" />;
-  if (!info || info[2] === 0) return <Panel><ErrorBox>Unknown token for this DevBuyController.</ErrorBox></Panel>;
+  if (reads.isError) return <LoadError error={reads.error} onRetry={() => reads.refetch()} what="Dev Buy status" />;
+  if (!info || info[2] === 0) return <Panel><ErrorBox>This token is not a launch handled by the Dev Buy controller.</ErrorBox></Panel>;
   const tradingOpen = launch?.[5] === 2;
   return (
     <div className="mx-auto max-w-3xl space-y-6">

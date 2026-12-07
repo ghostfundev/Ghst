@@ -31,16 +31,16 @@ export function createDatafeed(token: string, name: string, unit: "usd" | "quote
           exchange: "Uniswap V2 · Sepolia", listed_exchange: "Uniswap V2 · Sepolia", format: "price", minmov: 1, pricescale: Math.pow(10, digits),
           has_intraday: true, has_daily: true, has_weekly_and_monthly: false, supported_resolutions: SUPPORTED, volume_precision: 2, data_status: "streaming",
         });
-      } catch (e) {
-        onError(String(e));
+      } catch {
+        onError("The chart data could not be loaded. It will retry automatically.");
       }
     },
     getBars: async (_s: any, resolution: string, p: any, onResult: any, onError: any) => {
       try {
         const r = await candles(token, resolution, unit, p.from, p.to);
         onResult(r.bars, { noData: r.bars.length === 0 });
-      } catch (e) {
-        onError(String(e));
+      } catch {
+        onError("The chart data could not be loaded. It will retry automatically.");
       }
     },
     subscribeBars: (_s: any, resolution: string, onTick: any, uid: string) => {

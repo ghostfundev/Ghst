@@ -5,6 +5,7 @@ import { erc20Abi, formatEther, formatGwei, formatUnits, parseGwei, parseUnits }
 import { useAccount, useBalance, usePublicClient, useReadContracts } from "wagmi";
 import { routerAbi, tokenAbi } from "@/lib/abi";
 import { cfg, CHAIN_ID, contractsDeployed, quoteByAddress } from "@/lib/config";
+import { friendlyError } from "@/lib/errors";
 import { fmtNum, fmtPrice, timeAgo } from "@/lib/format";
 import { useApi, useTx } from "@/lib/hooks";
 import { DEFAULT_SETTINGS, KEYS, useLocalStore, type Settings } from "@/lib/store";
@@ -111,7 +112,7 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
         const tip = r.maxPriorityFeePerGas ?? ZERO;
         return { ok: true as const, gas, feeEth: formatEther(gas * (gp + tip)), gp };
       } catch (e: any) {
-        return { ok: false as const, error: (e?.shortMessage || e?.message || "reverts").split("\n")[0] as string };
+        return { ok: false as const, error: friendlyError(e, "This trade would fail on-chain. Try a smaller amount.") };
       }
     },
     staleTime: 8000,

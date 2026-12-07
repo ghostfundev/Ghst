@@ -6,9 +6,11 @@ import { erc20Abi, formatUnits, keccak256, parseUnits, toBytes } from "viem";
 import { useAccount, useReadContracts, useSignMessage } from "wagmi";
 import { devBuyAbi, factoryAbi, tokenAbi } from "@/lib/abi";
 import { cfg, CHAIN_ID, MAX_DEV_BUY_TOKENS, quoteByAddress, TOTAL_SUPPLY, explorerTx } from "@/lib/config";
+import { friendlyError } from "@/lib/errors";
 import { fmtNum } from "@/lib/format";
 import { useApi, useTx } from "@/lib/hooks";
 import { KEYS, readStore } from "@/lib/store";
+import { LoadError } from "@/components/states";
 import { TxStatus } from "@/components/TxStatus";
 import { Addr, Badge, Button, ErrorBox, Field, Input, Notice, PageHeader, Panel, Skeleton } from "@/components/ui";
 import type { Draft } from "../../create/page";
@@ -80,13 +82,13 @@ export default function LaunchLifecycle() {
     if (!draft) return;
     const raw = { description: draft.description, website: draft.website, twitter: draft.twitter, telegram: draft.telegram, other: draft.other, logo: draft.logo };
     const message = `ERC20PAD token metadata\ntoken:${t}\npayload:${keccak256(toBytes(JSON.stringify(raw)))}`;
+    setMetaMsg("");
     try {
       const signature = await metaTx.signMessageAsync({ message });
       const r = await fetch(`/api/tokens/${t}/metadata`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...raw, signature }) });
-      const j = await r.json();
-      setMetaMsg(r.ok ? "Metadata saved." : j.error || "Failed");
+      setMetaMsg(r.ok ? "Metadata saved." : "The metadata could not be published. You can try again - your token is unaffected.");
       api.refetch();
-    } catch (e: any) { setMetaMsg((e?.shortMessage || "Signature rejected").slice(0, 120)); }
+    } catch (e) { setMetaMsg(friendlyError(e, "The signature was not completed, so nothing was published.")); }
   };
 
   const steps = [
@@ -96,8 +98,9 @@ export default function LaunchLifecycle() {
     [`DEV_BUY: ${["—", "AVAILABLE", "COMPLETED", "SKIPPED"][devInfo?.[2] ?? 0]}`, (devInfo?.[2] ?? 0) >= 2, "optional, capped at 4% of supply, never gates trading"],
   ] as const;
 
-  if (!cfg.factory) return <Panel><p className="text-[13px] text-muted">Contracts are not configured.</p></Panel>;
+  if (!cfg.factory) return <Panel><p className="text-[13px] text-muted">Launching is not configured in this environment.</p></Panel>;
   if (reads.isLoading) return <Skeleton className="h-80 w-full" />;
+  if (reads.isError) return <LoadError error={reads.error} onRetry={() => reads.refetch()} what="launch status" />;
   if (!launch || stage === 0) return <Panel><ErrorBox>This address is not a launch of the configured TokenFactory.</ErrorBox></Panel>;
 
   return (

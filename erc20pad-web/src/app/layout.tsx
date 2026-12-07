@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Footer, Nav } from "@/components/Nav";
 
 export const metadata: Metadata = {
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <Providers>
           <Nav />
-          <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">{children}</main>
+          <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">
+            <ErrorBoundary>{children}</ErrorBoundary>
+          </main>
           <Footer />
         </Providers>
       </body>
