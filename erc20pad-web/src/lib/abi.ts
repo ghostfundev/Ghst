@@ -90,6 +90,7 @@ export const v3PoolAbi = parseAbi([
 export const v3RouterAbi = parseAbi([
   "function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)",
   "function multicall(bytes[] data) payable returns (bytes[] results)",
+  "function multicall(uint256 deadline,bytes[] data) payable returns (bytes[] results)",
   "function unwrapWETH9(uint256 amountMinimum,address recipient) payable",
   "function refundETH() payable",
 ]);
@@ -102,22 +103,6 @@ export const quoterAbi = parseAbi([
 export const aggregatorAbi = parseAbi([
   "function decimals() view returns (uint8)",
   "function latestRoundData() view returns (uint80 roundId,int256 answer,uint256 startedAt,uint256 updatedAt,uint80 answeredInRound)",
-]);
-
-// Legacy V2 pair/router ABIs, still imported by the trading panel and the token API route
-// until they are migrated to the V3 pool/router.
-export const pairAbi = parseAbi([
-  "function token0() view returns (address)",
-  "function getReserves() view returns (uint112 r0,uint112 r1,uint32 ts)",
-  "event Swap(address indexed sender,uint256 amount0In,uint256 amount1In,uint256 amount0Out,uint256 amount1Out,address indexed to)",
-  "event Sync(uint112 reserve0,uint112 reserve1)",
-]);
-
-export const routerAbi = parseAbi([
-  "function getAmountsOut(uint256 amountIn,address[] path) view returns (uint256[] amounts)",
-  "function swapExactETHForTokensSupportingFeeOnTransferTokens(uint256 amountOutMin,address[] path,address to,uint256 deadline) payable",
-  "function swapExactTokensForETHSupportingFeeOnTransferTokens(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline)",
-  "function swapExactTokensForTokensSupportingFeeOnTransferTokens(uint256 amountIn,uint256 amountOutMin,address[] path,address to,uint256 deadline)",
 ]);
 
 export const STAGES = ["NONE", "DEPLOYED", "PUBLIC_TRADING_ACTIVE"] as const;

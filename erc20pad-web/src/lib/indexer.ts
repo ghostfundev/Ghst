@@ -8,12 +8,12 @@ import {
   factoryAbi,
   feeManagerAbi,
   liquidityManagerAbi,
-  pairAbi,
   rewardsAbi,
   tokenAbi,
+  v3PoolAbi,
 } from "./abi";
 import { quoteUsd, serverClient as client } from "./chain";
-import { cfg, contractsDeployed, quoteByAddress } from "./config";
+import { cfg, contractsDeployed, quoteByAddress, TOTAL_SUPPLY } from "./config";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -29,8 +29,7 @@ const ev = {
   launchFee: getAbiItem({ abi: feeManagerAbi, name: "LaunchFeeCharged" }),
   transfer: getAbiItem({ abi: tokenAbi, name: "Transfer" }),
   tax: getAbiItem({ abi: tokenAbi, name: "TaxCollected" }),
-  swap: getAbiItem({ abi: pairAbi, name: "Swap" }),
-  sync: getAbiItem({ abi: pairAbi, name: "Sync" }),
+  swap: getAbiItem({ abi: v3PoolAbi, name: "Swap" }),
   distributed: getAbiItem({ abi: distributorAbi, name: "Distributed" }),
   creatorW: getAbiItem({ abi: distributorAbi, name: "CreatorWithdrawn" }),
   protocolC: getAbiItem({ abi: distributorAbi, name: "ProtocolCollected" }),
@@ -120,7 +119,7 @@ async function processRange(from: bigint, to: bigint) {
     if (qd === undefined) qd = Number(await client.readContract({ address: a.quote, abi: tokenAbi, functionName: "decimals" }));
     await db.insert(tokens).values({
       address: lc(a.token), name: a.name, symbol: a.symbol, creator: lc(a.creator), quote: lc(a.quote), quoteDecimals: qd,
-      pair: lc(a.pair), token0IsToken: lc(a.token) < lc(a.quote), feeDistributor: lc(a.feeDistributor), rewards: lc(a.rewards),
+      pair: lc(a.pool), token0IsToken: lc(a.token) < lc(a.quote), feeDistributor: lc(a.feeDistributor), rewards: lc(a.rewards),
       buyTaxBps: a.buyTaxBps, sellTaxBps: a.sellTaxBps, creatorBps: a.creatorBps, burnBps: a.burnBps, holderBps: a.holderBps,
       createdBlock: Number(l.blockNumber), createdTx: l.transactionHash, createdAt: b.ts,
     }).onConflictDoNothing();
@@ -132,13 +131,7 @@ async function processRange(from: bigint, to: bigint) {
   for (const l of lmLogs) {
     const a = l.args;
     const b = await blk(l.blockNumber);
-    const t = (await db.select().from(tokens).where(eq(tokens.address, lc(a.token))))[0];
-    const qd = t?.quoteDecimals ?? 18;
-    await db.update(tokens).set({
-      initialQuote: human(a.quoteAmount, qd), initialTokens: human(a.tokenAmount, 18),
-      reserveQuote: human(a.quoteAmount, qd), reserveToken: human(a.tokenAmount, 18), reserveBlock: Number(l.blockNumber),
-    }).where(eq(tokens.address, lc(a.token)));
-    await insertChunked(feeEvents, [{ txHash: l.transactionHash, logIndex: l.logIndex, blockNumber: Number(l.blockNumber), blockHash: b.hash, ts: b.ts, token: lc(a.token), kind: "liquidity_init", account: lc(a.pair), amount: String(a.quoteAmount), holderAmt: String(a.tokenAmount), burnAmt: String(a.lpLocked) }]);
+    await insertChunked(feeEvents, [{ txHash: l.transactionHash, logIndex: l.logIndex, blockNumber: Number(l.blockNumber), blockHash: b.hash, ts: b.ts, token: lc(a.token), kind: "liquidity_init", account: lc(a.pool), amount: String(a.tokenId), holderAmt: String(a.liquidity), burnAmt: "0" }]);
   }
   const execTxs: { tx: string; token: string }[] = [];
   for (const l of dbcLogs) {
@@ -161,14 +154,13 @@ async function processRange(from: bigint, to: bigint) {
   // ---- per-token contracts
   const all = await db.select().from(tokens);
   if (!all.length) return;
-  const byToken = new Map<string, Info>(all.map((t) => [t.address, t]));
   const byPair = new Map<string, Info>(all.map((t) => [t.pair, t]));
   const byDist = new Map<string, Info>(all.map((t) => [t.feeDistributor, t]));
   const byRewards = new Map<string, Info>(all.map((t) => [t.rewards, t]));
 
   const [tokLogs, pairLogs, distLogs, rewLogs] = (await Promise.all([
     client.getLogs({ address: all.map((t) => t.address as `0x${string}`), events: [ev.transfer, ev.tax], fromBlock, toBlock }),
-    client.getLogs({ address: all.map((t) => t.pair as `0x${string}`), events: [ev.swap, ev.sync], fromBlock, toBlock }),
+    client.getLogs({ address: all.map((t) => t.pair as `0x${string}`), events: [ev.swap], fromBlock, toBlock }),
     client.getLogs({ address: all.map((t) => t.feeDistributor as `0x${string}`), events: [ev.distributed, ev.creatorW, ev.protocolC], fromBlock, toBlock }),
     client.getLogs({ address: all.map((t) => t.rewards as `0x${string}`), event: ev.claimed, fromBlock, toBlock }),
   ])) as Log[][] as any[][];
@@ -206,22 +198,28 @@ async function processRange(from: bigint, to: bigint) {
   const txCache = new Map<string, { from: string; gasEth: number }>();
   const gasCharged = new Set<string>();
   const tradeRows: any[] = [];
-  const lastSync = new Map<string, any>();
+  const lastPrice = new Map<string, { price: number; block: number }>();
   for (const l of pairLogs) {
     const info = byPair.get(lc(l.address));
     if (!info) continue;
-    if (l.eventName === "Sync") {
-      lastSync.set(info.address, l);
-      continue;
-    }
     const a = l.args;
-    const tokenIn = info.token0IsToken ? a.amount0In : a.amount1In;
-    const tokenOut = info.token0IsToken ? a.amount0Out : a.amount1Out;
-    const quoteIn = info.token0IsToken ? a.amount1In : a.amount0In;
-    const quoteOut = info.token0IsToken ? a.amount1Out : a.amount0Out;
+    const amount0 = a.amount0 as bigint;
+    const amount1 = a.amount1 as bigint;
+    const tokenAmt = info.token0IsToken ? amount0 : amount1;
+    const quoteAmt = info.token0IsToken ? amount1 : amount0;
+    const tokenIn = tokenAmt > BigInt(0) ? tokenAmt : BigInt(0);
+    const tokenOut = tokenAmt < BigInt(0) ? -tokenAmt : BigInt(0);
+    const quoteIn = quoteAmt > BigInt(0) ? quoteAmt : BigInt(0);
+    const quoteOut = quoteAmt < BigInt(0) ? -quoteAmt : BigInt(0);
     const isBuy = tokenOut > BigInt(0) && quoteIn > BigInt(0);
     const isSell = tokenIn > BigInt(0) && quoteOut > BigInt(0);
     if (!isBuy && !isSell) continue;
+
+    // Pool price after the swap: sqrtPriceX96^2 / 2^192 = token1 per token0 (WAD).
+    const sq = a.sqrtPriceX96 as bigint;
+    let priceWad = (sq * sq * BigInt(10) ** BigInt(18)) >> BigInt(192);
+    if (!info.token0IsToken && priceWad > BigInt(0)) priceWad = (BigInt(10) ** BigInt(36)) / priceWad;
+    const price = Number(priceWad) / 1e18;
 
     let tx = txCache.get(l.transactionHash);
     if (!tx) {
@@ -235,26 +233,24 @@ async function processRange(from: bigint, to: bigint) {
     const b = await blk(l.blockNumber);
     const usd = await quoteUsd(info.quote, Number(l.blockNumber));
     const qH = human(isBuy ? quoteIn : quoteOut, info.quoteDecimals);
-    const poolTokens = human(isBuy ? tokenOut : tokenIn, 18);
     const netTokens = isBuy ? human(tokenOut - tax, 18) : human(tokenIn + tax, 18);
     const gasFirst = !gasCharged.has(l.transactionHash);
     gasCharged.add(l.transactionHash);
     tradeRows.push({
       txHash: l.transactionHash, logIndex: l.logIndex, blockNumber: Number(l.blockNumber), blockHash: b.hash, ts: b.ts,
       token: info.address, pair: info.pair, trader: tx.from, side: isBuy ? "buy" : "sell",
-      tokenAmount: netTokens, quoteAmount: qH, price: poolTokens > 0 ? qH / poolTokens : 0,
+      tokenAmount: netTokens, quoteAmount: qH, price,
       quoteUsd: usd.usd, usdSource: usd.source, taxTokens: human(tax, 18), gasEth: gasFirst ? tx.gasEth : 0,
       isDevBuy: execTxs.some((e) => e.tx === l.transactionHash && e.token === info.address),
     });
+    lastPrice.set(info.address, { price, block: Number(l.blockNumber) });
   }
   await insertChunked(trades, tradeRows);
 
-  for (const [token, l] of lastSync) {
-    const info = byToken.get(token)!;
-    const rT = info.token0IsToken ? l.args.reserve0 : l.args.reserve1;
-    const rQ = info.token0IsToken ? l.args.reserve1 : l.args.reserve0;
-    await db.update(tokens).set({ reserveToken: human(rT, 18), reserveQuote: human(rQ, info.quoteDecimals), reserveBlock: Number(l.blockNumber) })
-      .where(and(eq(tokens.address, token), sql`coalesce(${tokens.reserveBlock}, 0) <= ${Number(l.blockNumber)}`));
+  // V3 has no reserves: store constant-product-equivalent virtual reserves so price = quote/token everywhere.
+  for (const [token, p] of lastPrice) {
+    await db.update(tokens).set({ reserveToken: TOTAL_SUPPLY, reserveQuote: p.price * TOTAL_SUPPLY, reserveBlock: p.block })
+      .where(and(eq(tokens.address, token), sql`coalesce(${tokens.reserveBlock}, 0) <= ${p.block}`));
   }
 }
 

@@ -1,10 +1,10 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { erc20Abi, formatEther, formatGwei, formatUnits, parseGwei, parseUnits } from "viem";
+import { encodeFunctionData, erc20Abi, formatEther, formatGwei, formatUnits, parseGwei, parseUnits } from "viem";
 import { useAccount, useBalance, usePublicClient, useReadContracts } from "wagmi";
-import { routerAbi, tokenAbi } from "@/lib/abi";
-import { cfg, CHAIN_ID, contractsDeployed, quoteByAddress } from "@/lib/config";
+import { tokenAbi, v3RouterAbi } from "@/lib/abi";
+import { cfg, CHAIN_ID, contractsDeployed, POOL_FEE, quoteByAddress } from "@/lib/config";
 import { friendlyError } from "@/lib/errors";
 import { fmtNum, fmtPrice, timeAgo } from "@/lib/format";
 import { useApi, useTx } from "@/lib/hooks";
@@ -36,22 +36,17 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
   const isEth = !!view && view.quote === cfg.weth;
 
   const tokenAddr = token as `0x${string}`;
-  const quoteAddr = view?.quote as `0x${string}` | undefined;
   const reads = useReadContracts({
     allowFailure: true,
-    contracts: address && quoteAddr ? [
+    contracts: address ? [
       { address: tokenAddr, abi: tokenAbi, functionName: "balanceOf", args: [address] },
-      { address: quoteAddr, abi: erc20Abi, functionName: "balanceOf", args: [address] },
-      { address: tokenAddr, abi: tokenAbi, functionName: "allowance", args: [address, cfg.router] },
-      { address: quoteAddr, abi: erc20Abi, functionName: "allowance", args: [address, cfg.router] },
+      { address: tokenAddr, abi: tokenAbi, functionName: "allowance", args: [address, cfg.v3Router] },
     ] : [],
-    query: { enabled: !!address && !!quoteAddr, refetchInterval: 10000 },
+    query: { enabled: !!address, refetchInterval: 10000 },
   });
   const eth = useBalance({ address });
   const tokBal = (reads.data?.[0]?.result as bigint | undefined) ?? ZERO;
-  const quoteBal = isEth ? (eth.data?.value ?? ZERO) : ((reads.data?.[1]?.result as bigint | undefined) ?? ZERO);
-  const tokAllow = (reads.data?.[2]?.result as bigint | undefined) ?? ZERO;
-  const quoteAllow = (reads.data?.[3]?.result as bigint | undefined) ?? ZERO;
+  const tokAllow = (reads.data?.[1]?.result as bigint | undefined) ?? ZERO;
 
   const rT = live ? BigInt(live.reserveToken) : ZERO;
   const rQ = live ? BigInt(live.reserveQuote) : ZERO;
@@ -83,8 +78,8 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
   }, [parsed, rT, rQ, side, buyBps, sellBps, qDec]);
   const minOut = calc ? (calc.out * BigInt(10000 - slippage)) / BigInt(10000) : ZERO;
 
-  const needsApproval = side === "buy" ? !isEth && parsed > quoteAllow : parsed > tokAllow;
-  const insufficient = side === "buy" ? parsed > quoteBal : parsed > tokBal;
+  const needsApproval = side === "sell" && parsed > tokAllow;
+  const insufficient = side === "buy" ? parsed > (eth.data?.value ?? ZERO) : parsed > tokBal;
   const tradingOpen = view?.stage === "PUBLIC_TRADING_ACTIVE" && (live ? live.tradingEnabled : true);
   const priority = prio || settings.priorityGwei;
 
@@ -92,12 +87,14 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200);
     const tip = priority ? parseGwei(priority) : undefined;
     if (side === "buy")
-      return isEth
-        ? { address: cfg.router, abi: routerAbi, functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens", args: [minOut, [cfg.weth, tokenAddr], address, deadline], value: parsed, maxPriorityFeePerGas: tip }
-        : { address: cfg.router, abi: routerAbi, functionName: "swapExactTokensForTokensSupportingFeeOnTransferTokens", args: [parsed, minOut, [quoteAddr, tokenAddr], address, deadline], maxPriorityFeePerGas: tip };
-    return isEth
-      ? { address: cfg.router, abi: routerAbi, functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens", args: [parsed, minOut, [tokenAddr, cfg.weth], address, deadline], maxPriorityFeePerGas: tip }
-      : { address: cfg.router, abi: routerAbi, functionName: "swapExactTokensForTokensSupportingFeeOnTransferTokens", args: [parsed, minOut, [tokenAddr, quoteAddr], address, deadline], maxPriorityFeePerGas: tip };
+      return { address: cfg.v3Router, abi: v3RouterAbi, functionName: "exactInputSingle", args: [{ tokenIn: cfg.weth, tokenOut: tokenAddr, fee: POOL_FEE, recipient: address, amountIn: parsed, amountOutMinimum: minOut, sqrtPriceLimitX96: ZERO }], value: parsed, maxPriorityFeePerGas: tip };
+    return {
+      address: cfg.v3Router, abi: v3RouterAbi, functionName: "multicall", maxPriorityFeePerGas: tip,
+      args: [deadline, [
+        encodeFunctionData({ abi: v3RouterAbi, functionName: "exactInputSingle", args: [{ tokenIn: tokenAddr, tokenOut: cfg.weth, fee: POOL_FEE, recipient: cfg.v3Router, amountIn: parsed, amountOutMinimum: minOut, sqrtPriceLimitX96: ZERO }] }),
+        encodeFunctionData({ abi: v3RouterAbi, functionName: "unwrapWETH9", args: [minOut, address] }),
+      ]],
+    };
   };
 
   // simulation + gas estimate (a failing estimate == the trade would revert)
@@ -125,8 +122,7 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
 
   const act = async () => {
     if (needsApproval) {
-      const spender = cfg.router;
-      const r = await tx.run(`Approve ${side === "buy" ? q?.symbol : view.symbol}`, { address: side === "buy" ? quoteAddr! : tokenAddr, abi: erc20Abi, functionName: "approve", args: [spender, parsed] });
+      const r = await tx.run(`Approve ${view.symbol}`, { address: tokenAddr, abi: erc20Abi, functionName: "approve", args: [cfg.v3Router, parsed] });
       if (r) reads.refetch();
       return;
     }
@@ -143,9 +139,9 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
   if (!data && !view) return <Panel title="Trade"><Skeleton className="h-64 w-full" /></Panel>;
   if (!view) return <Panel title="Trade"><Empty title="Token not indexed">This address is not a known ERC20PAD launch.</Empty></Panel>;
 
-  const presets = side === "buy" ? (q?.symbol === "WETH" ? ["0.01", "0.05", "0.1", "0.5"] : q?.symbol === "USDC" ? ["10", "50", "100", "500"] : ["0.0005", "0.001", "0.005", "0.01"]) : null;
-  const balDisp = side === "buy" ? formatUnits(quoteBal, qDec) : formatUnits(tokBal, 18);
-  const label = !address ? "Connect wallet" : chainId !== CHAIN_ID ? "Switch to Sepolia first" : !tradingOpen ? "Trading not open" : !parsed ? "Enter an amount" : insufficient ? "Insufficient balance" : !calc ? "No pool liquidity" : needsApproval ? `Approve ${side === "buy" ? q?.symbol : view.symbol}` : sim.data && !sim.data.ok ? "Simulation failed" : `${side === "buy" ? "Buy" : "Sell"} ${view.symbol}`;
+  const presets = side === "buy" ? ["0.01", "0.05", "0.1", "0.5"] : null;
+  const balDisp = side === "buy" ? formatUnits(eth.data?.value ?? ZERO, 18) : formatUnits(tokBal, 18);
+  const label = !address ? "Connect wallet" : chainId !== CHAIN_ID ? "Switch to Sepolia first" : !tradingOpen ? "Trading not open" : !parsed ? "Enter an amount" : insufficient ? "Insufficient balance" : !calc ? "No pool liquidity" : needsApproval ? `Approve ${view.symbol}` : sim.data && !sim.data.ok ? "Simulation failed" : `${side === "buy" ? "Buy" : "Sell"} ${view.symbol}`;
   const disabled = !address || chainId !== CHAIN_ID || !tradingOpen || !parsed || insufficient || !calc || (!needsApproval && sim.data?.ok === false) || !contractsDeployed;
 
   return (
@@ -183,7 +179,7 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
 
         <Button variant={side === "buy" ? "buy" : "sell"} size="lg" className="w-full" disabled={disabled} loading={["awaiting_wallet", "submitted", "pending"].includes(tx.state.status)} onClick={act}>{label}</Button>
         <TxStatus tx={tx.state} />
-        <p className="text-[11px] leading-relaxed text-faint">Market orders only, executed on the Uniswap V2 pool <Addr a={view.pair} />. Limit orders are not offered: there is no on-chain order infrastructure. Dev Buy status never restricts trading.</p>
+        <p className="text-[11px] leading-relaxed text-faint">Market orders only, executed on the Uniswap V3 pool <Addr a={view.pair} /> (fee {POOL_FEE / 10000}%). Limit orders are not offered: there is no on-chain order infrastructure. Dev Buy status never restricts trading.</p>
       </div>
       {address && (
         <div className="mt-6">
