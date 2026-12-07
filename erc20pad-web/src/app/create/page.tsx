@@ -146,7 +146,7 @@ export default function CreatePage() {
         address: cfg.factory!,
         abi: factoryAbi,
         functionName: "createToken",
-        args: [{ name: d.name.trim(), symbol: d.symbol.trim(), quote: cfg.weth, buyTaxBps: buyBps, sellTaxBps: Math.round(Number(d.sellPct || 0) * 100), creatorBps: Math.round(Number(d.creatorPct) * 100), burnBps: Math.round(Number(d.burnPct) * 100), holderBps: Math.round(holdersPct * 100) }],
+        args: [{ name: d.name.trim(), symbol: d.symbol.trim(), quote: cfg.weth, buyTaxBps: buyBps, sellTaxBps: 0, creatorBps: Math.round(Number(d.creatorPct) * 100), burnBps: Math.round(Number(d.burnPct) * 100), holderBps: Math.round(holdersPct * 100) }],
         value: feeWithHeadroom,
       });
       if (!receipt) { setPhase("idle"); setLaunchError("The token was not deployed, so nothing was created and no liquidity was touched. You can try again."); return; }
@@ -311,7 +311,7 @@ export default function CreatePage() {
               </div>
               {d.description && <p className="mt-3 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{d.description}</p>}
               <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-faint">
-                <span>1% buy · 1% sell tax</span>
+                <span>1% buy tax · sell tax 0 at launch</span>
                 {d.website && <span>website</span>}
                 {d.twitter && <span>X</span>}
                 {d.telegram && <span>telegram</span>}
