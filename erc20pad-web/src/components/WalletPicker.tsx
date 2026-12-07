@@ -1,5 +1,6 @@
 "use client";
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useAccount, useConnect } from "wagmi";
 import { friendlyError } from "@/lib/errors";
 import { Spinner } from "./ui";
@@ -34,10 +35,10 @@ export function WalletPicker({ open, onClose }: { open: boolean; onClose: () => 
     return () => window.removeEventListener("keydown", k);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
   const list = connectors.filter((c, i) => connectors.findIndex((x) => x.id === c.id) === i);
   const pendingId = isPending ? (variables?.connector as { id?: string } | undefined)?.id : undefined;
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Connect a wallet">
       <div className="neu pop-in w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
@@ -61,6 +62,7 @@ export function WalletPicker({ open, onClose }: { open: boolean; onClose: () => 
         {error && <p className="mt-3 text-[12px] text-down">{friendlyError(error, "The wallet could not be connected. Try again.")}</p>}
         <p className="mt-4 text-[11px] leading-relaxed text-faint">ERC20PAD runs on Ethereum Sepolia only. If your wallet is on another network you will be asked to switch.</p>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
