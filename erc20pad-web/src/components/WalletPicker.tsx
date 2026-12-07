@@ -36,6 +36,7 @@ export function WalletPicker({ open, onClose }: { open: boolean; onClose: () => 
 
   if (!open) return null;
   const list = connectors.filter((c, i) => connectors.findIndex((x) => x.id === c.id) === i);
+  const pendingId = isPending ? (variables?.connector as { id?: string } | undefined)?.id : undefined;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Connect a wallet">
       <div className="neu pop-in w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
@@ -52,7 +53,7 @@ export function WalletPicker({ open, onClose }: { open: boolean; onClose: () => 
                 <span className="block text-[13.5px]">{LABEL[c.id] ?? c.name}</span>
                 <span className="block text-[11px] font-normal text-faint">{HINT[c.id] ?? ""}</span>
               </span>
-              {isPending && variables?.connector?.id === c.id ? <Spinner size={12} /> : <span className="text-faint">→</span>}
+              {isPending && pendingId === c.id ? <Spinner size={12} /> : <span className="text-faint">→</span>}
             </button>
           ))}
           {list.length === 0 && <p className="text-[12.5px] text-muted">No wallet is available in this browser. Open this site inside your wallet app, or install an extension.</p>}
