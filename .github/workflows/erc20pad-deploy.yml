@@ -34,7 +34,9 @@ jobs:
           node-version: 22
 
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: |
+          set -o pipefail
+          npm install --no-audit --no-fund 2>&1 | tee build.log
 
       - name: Build (OpenNext)
         run: |
