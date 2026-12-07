@@ -1,70 +1,107 @@
-import { PageHeader, Panel } from "@/components/ui";
+import { PageHeader, Panel, Stat } from "@/components/ui";
+import { cfg, POOL_FEE, START_FDV_USD } from "@/lib/config";
 
-const priv: [string, string, string][] = [
-  ["TokenFactory.createToken", "anyone (payer becomes creator)", "Deploys token + FeeDistributor + HolderRewards, creates pair, charges USD 0.50 launch fee in ETH (excess refunded). Reverts atomically - no fee on failure."],
-  ["TokenFactory.initializeLiquidity", "creator only, once", "Pulls real quote assets, seeds pool via direct pair.mint, locks LP, enables public trading, optionally runs Dev Buy / records skip."],
-  ["ERC20Token.reduceTaxes", "creator", "Can only LOWER buy/sell tax. Increase reverts. Hard cap 4% in constructor."],
-  ["ERC20Token.enableTrading", "LiquidityManager, once", "Irreversible. There is no pause, blacklist, max-wallet or max-tx."],
-  ["ERC20Token.setPair", "factory, once", "Registers the single AMM pair."],
-  ["DevBuyController.devBuy / skipDevBuy", "creator, one-shot", "Capped at 40,000,000 net tokens (4%). Executes a real, taxed swap. Never read by the token - cannot gate trading."],
-  ["FeeDistributor.distribute", "anyone", "Deterministic split: 10% protocol, remaining 90% by creator/burn/holder bps. Holders receive rounding dust."],
-  ["FeeDistributor.claimCreator", "creator", "Pays creator allocation to creator only."],
-  ["FeeDistributor.collectProtocol", "anyone (pays treasury)", "Funds always go to the immutable protocol treasury."],
-  ["HolderRewards.claim", "holder", "Pull-based; reentrancy-guarded; no double claims."],
-  ["LiquidityManager", "none", "No function can move LP tokens. Liquidity is locked permanently."],
+const privileged: [string, string, string][] = [
+  ["createToken", "anyone (pays the fee)", "Deploys the token, distributor and rewards, creates the V3 pool at the fixed start price. Reverts atomically: no fee on failure."],
+  ["initializeLiquidity", "creator, once", "Mints the token-only ask position, locks the LP, opens trading and optionally runs the Dev Buy."],
+  ["reduceTaxes", "creator", "Can only lower the buy tax. The 4% ceiling is fixed in the constructor."],
+  ["setPair / enableTrading", "factory / LiquidityManager, once", "Registers the pool and irreversibly opens trading. No pause, blacklist or wallet limits exist."],
+  ["devBuy / skipDevBuy", "creator, one-shot", "Capped at 40,000,000 net tokens (4%). The token never reads this state, so it cannot gate trading."],
+  ["distribute", "anyone", "Deterministic split: 10% protocol, then creator / burn / holders by bps."],
+  ["claimCreator / collectProtocol", "creator / anyone", "Creator share to the creator; protocol share to the immutable treasury."],
+  ["HolderRewards.claim", "holder", "Pull-based, reentrancy-guarded, no double claims."],
+  ["LiquidityManager", "none", "No function can move the locked LP position."],
 ];
+
+function Row({ k, v }: { k: string; v?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-line/60 py-2 text-[12.5px]">
+      <span className="text-faint">{k}</span>
+      <span className="mono text-right">{v || "not configured"}</span>
+    </div>
+  );
+}
 
 export default function Docs() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <PageHeader title="Documentation" sub="Architecture, guarantees, privileged functions, methodology and known limitations. ERC20PAD is unaudited testnet software on Ethereum Sepolia." />
-      <Panel title="Architecture">
-        <p className="text-[13px] leading-relaxed text-muted">Solidity (Foundry + OpenZeppelin) contracts → Uniswap V3 pools → viem-based indexer (reorg-aware, idempotent, PostgreSQL) → Next.js app (wagmi/viem) with a custom TradingView datafeed. The blockchain is the source of truth; the database is only an index/cache, and critical values (tax rates, reserves, fees, lifecycle stage) are re-read from the chain.</p>
-        <pre className="mono neu-inset mt-4 overflow-x-auto p-4 text-[11.5px] leading-relaxed text-muted">{`contracts/src
-  TokenFactory      launches (no owner, immutable config)
-  ERC20Token        1B fixed supply, AMM-aware 0-4% buy/sell tax
-  FeeDistributor    10% protocol / 90% creator·burn·holders
-  HolderRewards     pull-based reward accumulator
-  LiquidityManager  seeds pool, locks LP forever, opens trading
-  DevBuyController  optional 4% creator purchase (never gates trading)
-  LaunchFeeManager  USD 0.50 in ETH via OracleAdapter
-  OracleAdapter     validated Chainlink feed (decimals, >0, fresh, complete round)`}</pre>
+      <PageHeader title="Documentation" sub="How ERC20PAD works: the launch flow, the economics, what the contracts can and cannot do, and the limits. Unaudited testnet software on Ethereum Sepolia." />
+
+      <Panel title="At a glance">
+        <div className="grid grid-cols-2 gap-5 md:grid-cols-4">
+          <Stat label="Supply" value="1,000,000,000" sub="fixed, minted once" />
+          <Stat label="Start FDV" value={`$${START_FDV_USD.toLocaleString()}`} sub="constant in the contract" />
+          <Stat label="Pool fee" value={`${POOL_FEE / 10000}%`} sub="Uniswap V3 tier" />
+          <Stat label="Launch fee" value="$0.50" sub="paid in ETH" />
+        </div>
       </Panel>
-      <Panel title="Token economics & FDV">
-        <p className="text-[13px] leading-relaxed text-muted">Fixed supply 1,000,000,000 × 10¹⁸, minted once. FDV = price × supply and is <b className="text-fg">not</b> liquidity. Liquidity is the quote asset actually deposited; since 100% of supply enters the pool, FDV equals the USD value of the quote deposit. Market cap is never shown because circulating supply cannot be verified. No virtual reserves, no bonding curve.</p>
+
+      <Panel title="How a launch works">
+        <ol className="space-y-4 text-[13px] leading-relaxed text-muted">
+          <li><b className="text-fg">1 · Create.</b> You pay the launch fee and the factory deploys your token, its fee distributor and holder rewards, then creates the Uniswap V3 pool at the fixed start price. You are the creator.</li>
+          <li><b className="text-fg">2 · Open trading.</b> The creator mints the token-only ask position, the LP is locked in the LiquidityManager forever, public trading opens and the optional Dev Buy runs. Both steps are separate transactions, so a launch can always be resumed from its launch page.</li>
+        </ol>
+        <p className="mt-4 text-[12.5px] leading-relaxed text-faint">The start price is derived on-chain from the Chainlink ETH/USD feed so that the pool opens at exactly ${START_FDV_USD.toLocaleString()} FDV. There is no bonding curve, no presale and no creator allocation.</p>
       </Panel>
-      <Panel title="Tax & distribution">
-        <p className="text-[13px] leading-relaxed text-muted">Buy and sell tax are independent (0-4%), validated on-chain, lowerable only. Tax is taken in token units on transfers from/to the single registered pair and sent to the FeeDistributor. Wallet-to-wallet transfers are untaxed. Example (spec): 1000 collected → protocol 100, creator 450, burn 180, holders 270. Rounding: protocol = floor(10%), creator & burn floor of remainder, holders get the remainder so buckets always sum exactly. Tax is taken in token units on pool→buyer transfers and distributed to the FeeDistributor. The launch LP position is locked.</p>
+
+      <Panel title="Economics">
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2 text-[13px] leading-relaxed text-muted">
+            <div className="label">Valuation</div>
+            FDV is price × supply. Because the whole supply is on the ask side and the start value is a constant, FDV is <b className="text-fg">fixed at ${START_FDV_USD.toLocaleString()} at launch</b> and moves only with trading. Market cap is never shown: circulating supply cannot be verified.
+          </div>
+          <div className="space-y-2 text-[13px] leading-relaxed text-muted">
+            <div className="label">Taxes</div>
+            Buy tax is 0–4% (chosen at launch, lowerable only). Sell tax is <b className="text-fg">0 at launch</b> and can never be raised: Uniswap V3 rejects fee-on-transfer input tokens. Wallet-to-wallet transfers are untaxed.
+          </div>
+        </div>
+        <div className="mt-5 space-y-2 text-[13px] leading-relaxed text-muted">
+          <div className="label">Distribution</div>
+          Collected tax is split 10% to the protocol and 90% by your creator / burn / holders settings. Rounding always sums exactly: the protocol takes floor(10%), holders receive the remainder.
+        </div>
       </Panel>
+
       <Panel title="Dev Buy">
-        <p className="text-[13px] leading-relaxed text-muted">Optional, one-shot, ≤ 4% (40,000,000 net tokens) for the creator, executed as a real swap in the pool (optionally in the same transaction as liquidity initialisation, right after trading opens). The cap applies only to this designated purchase. Public trading depends only on liquidity initialisation: invariant-tested and fork-tested with Dev Buy available, skipped and completed.</p>
+        <p className="text-[13px] leading-relaxed text-muted">Optional, one-shot, capped at 4% of supply for the creator, executed as a real swap in the pool right after trading opens. The cap applies only to this designated purchase. Public trading never depends on it.</p>
       </Panel>
-      <Panel title="Launch lifecycle">
-        <p className="text-[13px] leading-relaxed text-muted">CREATED → DEPLOYED → LIQUIDITY_INITIALIZED → PUBLIC_TRADING_ACTIVE; Dev Buy: AVAILABLE → COMPLETED | SKIPPED (independent). Two transactions, explicitly not atomic: resume from /launch/&lt;token&gt;. PAUSED_FOR_SECURITY is intentionally not implemented on-chain - a pause switch would be a trading lock; the contracts have none.</p>
-      </Panel>
+
       <Panel title="Privileged functions" pad={false}>
-        <div className="overflow-x-auto"><table className="tbl"><thead><tr><th>Function</th><th>Caller</th><th>Effect</th></tr></thead><tbody>{priv.map(([f, c, e]) => <tr key={f}><td className="mono !whitespace-normal">{f}</td><td className="!whitespace-normal text-muted">{c}</td><td className="!whitespace-normal text-muted">{e}</td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto">
+          <table className="tbl">
+            <thead><tr><th>Function</th><th>Caller</th><th>Effect</th></tr></thead>
+            <tbody>{privileged.map(([f, c, e]) => <tr key={f}><td className="mono !whitespace-normal">{f}</td><td className="!whitespace-normal text-muted">{c}</td><td className="!whitespace-normal text-muted">{e}</td></tr>)}</tbody>
+          </table>
+        </div>
       </Panel>
-      <Panel title="Charts & data">
-        <p className="text-[13px] leading-relaxed text-muted">Charts render with lightweight-charts (TradingView&apos;s open-source library, Apache-2.0) out of the box. If the licensed TradingView Advanced Charts library is installed into <span className="mono">public/charting_library/</span>, the app switches to it automatically. ERC20PAD supplies the datafeed (<span className="mono">/api/candles</span>): OHLCV from indexed swaps of the token&apos;s single pool, in USD or quote units, no synthetic candles or gap filling. Public TradingView widgets cannot display custom on-chain tokens, so they are not used.</p>
-      </Panel>
-      <Panel title="Methodology">
-        <ul className="space-y-2 text-[13px] leading-relaxed text-muted">
-          <li><b className="text-fg">PnL</b>: FIFO over swap ledger; transfers/airdrops/LP are not trades; unmatched sells are excluded and flagged; gas separate; USD from Chainlink at trade block where possible (else flagged estimated); USDC assumed $1.</li>
-          <li><b className="text-fg">Leaderboard</b>: realized PnL, ROI = PnL ÷ consumed cost basis, win rate, consistency (profitable days ÷ active days, min 3), min 3 trades. Trader = tx sender of the swap (aggregator/contract wallets are attributed to the sender).</li>
-          <li><b className="text-fg">Copy trading</b>: watch-and-notify - no custody, no automatic signing.</li>
-          <li><b className="text-fg">Notifications</b>: in-app only, evaluated in the browser, stored locally.</li>
-          <li><b className="text-fg">Indexer</b>: stores block hash per processed block, detects reorgs, rolls back derived rows and replays; unique (tx, log) keys make replays idempotent. Status at /api/indexer.</li>
+
+      <Panel title="Data and charts">
+        <p className="text-[13px] leading-relaxed text-muted">The blockchain is the source of truth. A viem indexer reads Uniswap V3 pool swaps (reorg-aware, idempotent, PostgreSQL as cache only) and serves OHLCV through <span className="mono">/api/candles</span>. Charts use lightweight-charts, TradingView&apos;s open-source library; the licensed Advanced Charts library is picked up automatically if installed. No synthetic candles and no gap filling.</p>
+        <ul className="mt-4 space-y-1.5 text-[12.5px] leading-relaxed text-muted">
+          <li><b className="text-fg">PnL</b> · FIFO over the swap ledger; unmatched sells are excluded and flagged; gas is separate.</li>
+          <li><b className="text-fg">Leaderboard</b> · realized PnL, ROI, win rate, consistency (minimum 3 trades).</li>
+          <li><b className="text-fg">Copy trading</b> · watch-and-notify only: no custody, no automatic signing.</li>
+          <li><b className="text-fg">Reorgs</b> · block hashes are stored per block; derived rows roll back and replay idempotently.</li>
         </ul>
       </Panel>
+
+      <Panel title="Deployment (Sepolia)">
+        <div className="grid gap-x-8 sm:grid-cols-2">
+          <Row k="TokenFactory" v={cfg.factory} />
+          <Row k="LaunchFeeManager" v={cfg.launchFeeManager} />
+          <Row k="LiquidityManager" v={cfg.liquidityManager} />
+          <Row k="DevBuyController" v={cfg.devBuyController} />
+          <Row k="Swap router (V3)" v={cfg.v3Router} />
+          <Row k="Position manager (V3)" v={cfg.v3PositionManager} />
+        </div>
+      </Panel>
+
       <Panel title="Known limitations">
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-muted">
-          <li>Contracts are unaudited; Slither/formal verification not run. Do not use with real funds.</li>
-          <li>One pool per token (no multi-pair, avoids fragmentation). WBTC requires a configured Sepolia WBTC address (none canonical).</li>
-          <li>No limit orders / order book (no execution infrastructure). Market orders via the Uniswap V3 SwapRouter02 only.</li>
-          <li>Tax is paid in token units; fees are not auto-swapped to ETH (avoids sandwiches and swap risk).</li>
-          <li>ENS resolves only through Sepolia ENS; wallet interaction graphs are not implemented.</li>
-          <li>Mainnet is disabled everywhere; enabling it needs an explicit, separate authorisation and audit.</li>
+          <li>Contracts are unaudited. Do not use with real funds.</li>
+          <li>One pool per token. Sell tax cannot exist at launch (Uniswap V3 limitation).</li>
+          <li>No limit orders or order book: market orders through SwapRouter02 only.</li>
+          <li>Fees are collected in token units and are not auto-swapped to ETH.</li>
+          <li>Mainnet is disabled everywhere; enabling it needs a separate authorisation and an audit.</li>
         </ul>
       </Panel>
     </div>
