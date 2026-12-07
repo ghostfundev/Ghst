@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { erc20Abi, formatUnits, keccak256, parseUnits, toBytes } from "viem";
+import { formatUnits, keccak256, parseUnits, toBytes } from "viem";
 import { useAccount, useReadContracts, useSignMessage } from "wagmi";
 import { devBuyAbi, factoryAbi, tokenAbi } from "@/lib/abi";
-import { cfg, CHAIN_ID, MAX_DEV_BUY_TOKENS, quoteByAddress, TOTAL_SUPPLY, explorerTx } from "@/lib/config";
+import { cfg, CHAIN_ID, MAX_DEV_BUY_TOKENS, START_FDV_USD, TOTAL_SUPPLY, explorerTx } from "@/lib/config";
 import { friendlyError } from "@/lib/errors";
 import { fmtNum } from "@/lib/format";
 import { useApi, useTx } from "@/lib/hooks";
@@ -37,11 +37,9 @@ export default function LaunchLifecycle() {
   const stage = launch?.[5] ?? 0;
   const creator = launch?.[0]?.toLowerCase();
   const isCreator = !!me && me.toLowerCase() === creator;
-  const quote = quoteByAddress(launch?.[1]);
-  const qDec = quote?.decimals ?? 18;
-  const isEth = launch?.[1]?.toLowerCase() === cfg.weth;
 
-  const [liq, setLiq] = useState(draft?.liquidity ?? "");
+  const prices = useApi<{ ethUsd?: number }>("/api/prices", 30000);
+  const ethUsd = prices.data?.ethUsd;
   const [devOn, setDevOn] = useState(draft?.devBuyOn ?? false);
   const [dev, setDev] = useState(draft?.devBuy ?? "");
   const [skip, setSkip] = useState(!(draft?.devBuyOn ?? false));
@@ -50,28 +48,15 @@ export default function LaunchLifecycle() {
   const metaTx = useSignMessage();
   const [metaMsg, setMetaMsg] = useState("");
 
-  const liqN = Number(liq || 0), devN = Number(dev || 0) * (devOn ? 1 : 0);
-  const est = useMemo(() => {
-    if (!liqN || !devN) return 0;
-    const gross = (TOTAL_SUPPLY * devN * 0.997) / (liqN + devN * 0.997);
-    return gross * (1 - buyBps / 10000);
-  }, [liqN, devN, buyBps]);
-  const liqWei = (() => { try { return liq ? parseUnits(liq, qDec) : BigInt(0); } catch { return BigInt(0); } })();
-  const devWei = (() => { try { return devOn && dev ? parseUnits(dev, qDec) : BigInt(0); } catch { return BigInt(0); } })();
-  const minDev = devWei > BigInt(0) ? BigInt(Math.floor(est * 1e18 * (1 - Number(slip || 0) / 10000))) : BigInt(0);
-
-  const allow = useReadContracts({ contracts: me && launch ? [{ address: launch[1] as `0x${string}`, abi: erc20Abi, functionName: "allowance", args: [me, cfg.factory!] }] : [], query: { enabled: !!me && !!launch && !isEth, refetchInterval: 6000 } });
-  const allowance = (allow.data?.[0]?.result as bigint | undefined) ?? BigInt(0);
-  const needApprove = !isEth && liqWei + devWei > allowance;
+  const devN = Number(dev || 0) * (devOn ? 1 : 0);
+  const startPriceUsd = START_FDV_USD / TOTAL_SUPPLY;
+  const est = useMemo(() => (devN && ethUsd ? (devN * ethUsd) / startPriceUsd * (1 - buyBps / 10000) : 0), [devN, ethUsd, buyBps, startPriceUsd]);
+  const devWei = (() => { try { return devOn && dev ? parseUnits(dev, 18) : BigInt(0); } catch { return BigInt(0); } })();
+  const minDev = devWei > BigInt(0) ? (BigInt(Math.floor(est)) * BigInt(10) ** BigInt(18) * BigInt(10000 - Number(slip || 0))) / BigInt(10000) : BigInt(0);
 
   const init = async () => {
     if (!launch) return;
-    if (needApprove) {
-      const r = await tx.run(`Approve ${quote?.symbol}`, { address: launch[1] as `0x${string}`, abi: erc20Abi, functionName: "approve", args: [cfg.factory!, liqWei + devWei] });
-      if (r) allow.refetch();
-      return;
-    }
-    const r = await tx.run("Initialize liquidity & open public trading", { address: cfg.factory!, abi: factoryAbi, functionName: "initializeLiquidity", args: [t, liqWei, devWei, minDev, devWei === BigInt(0) && skip], value: isEth ? liqWei + devWei : BigInt(0) });
+    const r = await tx.run("Initialize pool & open public trading", { address: cfg.factory!, abi: factoryAbi, functionName: "initializeLiquidity", args: [t, devWei, minDev, devWei === BigInt(0) && skip], value: devWei });
     if (r) {
       fetch("/api/indexer", { method: "POST" }).catch(() => {});
       reads.refetch();
@@ -93,7 +78,7 @@ export default function LaunchLifecycle() {
 
   const steps = [
     ["CREATED / DEPLOYED", stage >= 1, api.data?.token?.createdTx ? <a key="t" className="underline underline-offset-4" href={explorerTx(api.data.token.createdTx)} target="_blank" rel="noreferrer">tx {api.data.token.createdTx.slice(0, 10)}… ↗</a> : "verified on-chain via factory.launches()"],
-    ["LIQUIDITY_INITIALIZED", stage >= 2, "pool seeded with real reserves, LP locked"],
+    ["POOL_INITIALIZED", stage >= 2, "token-only ask position at the fixed $5k FDV, LP locked forever"],
     ["PUBLIC_TRADING_ACTIVE", stage >= 2, "anyone can buy & sell - independent of Dev Buy"],
     [`DEV_BUY: ${["—", "AVAILABLE", "COMPLETED", "SKIPPED"][devInfo?.[2] ?? 0]}`, (devInfo?.[2] ?? 0) >= 2, "optional, capped at 4% of supply, never gates trading"],
   ] as const;
@@ -112,26 +97,23 @@ export default function LaunchLifecycle() {
       </Panel>
 
       {stage === 1 && (
-        <Panel title="Transaction 2 · Initialize liquidity">
-          {!isCreator ? <Notice>Only the creator wallet can initialise liquidity. Connect <Addr a={creator} n={6} />.</Notice> : (
+        <Panel title="Transaction 2 · Open trading">
+          {!isCreator ? <Notice>Only the creator wallet can open trading. Connect <Addr a={creator} n={6} />.</Notice> : (
             <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={`Liquidity (${quote?.symbol ?? "quote"})`} hint="Paired with 100% of supply. LP is locked forever."><Input inputMode="decimal" value={liq} onChange={(e) => setLiq(e.target.value.replace(/[^0-9.]/g, ""))} /></Field>
-                <Field label="Token amount" hint="fixed"><Input readOnly value="1,000,000,000" /></Field>
-              </div>
+              <div className="neu-inset p-3 text-[12px] text-muted">No liquidity deposit: the pool opens at the fixed <b className="text-fg">$5,000 FDV</b> with a token-only ask position. LP is locked forever.</div>
               <label className="flex items-center gap-3 text-[13px]"><input type="checkbox" checked={devOn} onChange={(e) => setDevOn(e.target.checked)} /> Dev Buy now (executes in the same tx, right after trading opens)</label>
-              {devOn && <div className="grid gap-4 sm:grid-cols-2"><Field label={`Dev Buy payment (${quote?.symbol})`}><Input inputMode="decimal" value={dev} onChange={(e) => setDev(e.target.value.replace(/[^0-9.]/g, ""))} /></Field><Field label="Slippage (bps)"><Input inputMode="numeric" value={slip} onChange={(e) => setSlip(e.target.value.replace(/\D/g, ""))} /></Field></div>}
-              {devOn && <p className={`mono text-[12px] ${est > MAX_DEV_BUY_TOKENS ? "text-down" : "text-muted"}`}>≈ {fmtNum(est, 0)} net tokens ({((est / TOTAL_SUPPLY) * 100).toFixed(3)}% of supply; cap 4%). Min {fmtNum(Number(formatUnits(minDev, 18)), 0)}.</p>}
+              {devOn && <div className="grid gap-4 sm:grid-cols-2"><Field label="Dev Buy payment (ETH)"><Input inputMode="decimal" value={dev} onChange={(e) => setDev(e.target.value.replace(/[^0-9.]/g, ""))} /></Field><Field label="Slippage (bps)"><Input inputMode="numeric" value={slip} onChange={(e) => setSlip(e.target.value.replace(/\D/g, ""))} /></Field></div>}
+              {devOn && <p className={`mono text-[12px] ${est > MAX_DEV_BUY_TOKENS ? "text-down" : "text-muted"}`}>≈ {ethUsd ? `${fmtNum(est, 0)} net tokens (${((est / TOTAL_SUPPLY) * 100).toFixed(3)}% of supply; cap 4%). Min ${fmtNum(Number(formatUnits(minDev, 18)), 0)}.` : "waiting for the ETH price…"}</p>}
               {!devOn && <label className="flex items-center gap-3 text-[13px]"><input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} /> Record Dev Buy as skipped (you can leave it available instead)</label>}
-              <div className="neu-inset p-3 text-[12px] text-muted">Total sent: {isEth ? <b className="mono text-fg">{formatUnits(liqWei + devWei, 18)} ETH</b> : <b className="mono text-fg">{formatUnits(liqWei + devWei, qDec)} {quote?.symbol}</b>} + gas.</div>
+              <div className="neu-inset p-3 text-[12px] text-muted">Total sent: <b className="mono text-fg">{formatUnits(devWei, 18)} ETH</b> + gas.</div>
               {chainId !== CHAIN_ID && <ErrorBox>Switch your wallet to Ethereum Sepolia.</ErrorBox>}
-              <Button variant="primary" size="lg" className="w-full" disabled={!liqWei || chainId !== CHAIN_ID || est > MAX_DEV_BUY_TOKENS} loading={["awaiting_wallet", "submitted", "pending"].includes(tx.state.status)} onClick={init}>{needApprove ? `Approve ${quote?.symbol}` : "Initialize liquidity"}</Button>
+              <Button variant="primary" size="lg" className="w-full" disabled={chainId !== CHAIN_ID || est > MAX_DEV_BUY_TOKENS} loading={["awaiting_wallet", "submitted", "pending"].includes(tx.state.status)} onClick={init}>Open trading</Button>
               <TxStatus tx={tx.state} />
             </div>
           )}
         </Panel>
       )}
-      {stage === 2 && <Panel title="Live"><Notice tone="up" title="Public trading is active">The pool is seeded and tradable by everyone. <Link href={`/trade?token=${t}`} className="underline underline-offset-4">Open the terminal</Link>.</Notice></Panel>}
+      {stage === 2 && <Panel title="Live"><Notice tone="up" title="Public trading is active">The pool is open and tradable by everyone. <Link href={`/trade?token=${t}`} className="underline underline-offset-4">Open the terminal</Link>.</Notice></Panel>}
 
       {isCreator && draft && !api.data?.metadata && (
         <Panel title="Token metadata">
