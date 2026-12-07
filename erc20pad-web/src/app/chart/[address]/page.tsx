@@ -16,7 +16,7 @@ export default function ChartPage() {
   const v = data.view;
   return (
     <div className="space-y-5">
-      <PageHeader title={`${v.symbol} / ${v.quoteSymbol} chart`} sub={<span>Pool <Addr a={v.pair} n={6} /> · Uniswap V2 on Sepolia. Prices are the pool execution price from indexed swaps (before token tax). Liquidity {fmtUsd(v.liquidityUsd)}.</span>} action={<div className="flex gap-2"><DataStatus kind="indexed" /><Link href={`/trade?token=${v.address}`} className="btn btn-sm">Open terminal</Link></div>} />
+      <PageHeader title={`${v.symbol} / ${v.quoteSymbol} chart`} sub={<span>Pool <Addr a={v.pair} n={6} /> · Uniswap V3 on Sepolia. Prices are the pool execution price from indexed swaps (before token tax). Liquidity {fmtUsd(v.liquidityUsd)}.</span>} action={<div className="flex gap-2"><DataStatus kind="indexed" /><Link href={`/trade?token=${v.address}`} className="btn btn-sm">Open terminal</Link></div>} />
       <Panel><TVChart token={v.address} name={`${v.symbol}/${v.quoteSymbol}`} height={640} /></Panel>
     </div>
   );

@@ -19,7 +19,7 @@ export default function Docs() {
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader title="Documentation" sub="Architecture, guarantees, privileged functions, methodology and known limitations. ERC20PAD is unaudited testnet software on Ethereum Sepolia." />
       <Panel title="Architecture">
-        <p className="text-[13px] leading-relaxed text-muted">Solidity (Foundry + OpenZeppelin) contracts → Uniswap V2 pools → viem-based indexer (reorg-aware, idempotent, PostgreSQL) → Next.js app (wagmi/viem) with a custom TradingView datafeed. The blockchain is the source of truth; the database is only an index/cache, and critical values (tax rates, reserves, fees, lifecycle stage) are re-read from the chain.</p>
+        <p className="text-[13px] leading-relaxed text-muted">Solidity (Foundry + OpenZeppelin) contracts → Uniswap V3 pools → viem-based indexer (reorg-aware, idempotent, PostgreSQL) → Next.js app (wagmi/viem) with a custom TradingView datafeed. The blockchain is the source of truth; the database is only an index/cache, and critical values (tax rates, reserves, fees, lifecycle stage) are re-read from the chain.</p>
         <pre className="mono neu-inset mt-4 overflow-x-auto p-4 text-[11.5px] leading-relaxed text-muted">{`contracts/src
   TokenFactory      launches (no owner, immutable config)
   ERC20Token        1B fixed supply, AMM-aware 0-4% buy/sell tax
@@ -34,7 +34,7 @@ export default function Docs() {
         <p className="text-[13px] leading-relaxed text-muted">Fixed supply 1,000,000,000 × 10¹⁸, minted once. FDV = price × supply and is <b className="text-fg">not</b> liquidity. Liquidity is the quote asset actually deposited; since 100% of supply enters the pool, FDV equals the USD value of the quote deposit. Market cap is never shown because circulating supply cannot be verified. No virtual reserves, no bonding curve.</p>
       </Panel>
       <Panel title="Tax & distribution">
-        <p className="text-[13px] leading-relaxed text-muted">Buy and sell tax are independent (0-4%), validated on-chain, lowerable only. Tax is taken in token units on transfers from/to the single registered pair and sent to the FeeDistributor. Wallet-to-wallet transfers are untaxed. Example (spec): 1000 collected → protocol 100, creator 450, burn 180, holders 270. Rounding: protocol = floor(10%), creator & burn floor of remainder, holders get the remainder so buckets always sum exactly. Known Uniswap V2 limitation: third-party LP add/remove through the router is indistinguishable from sell/buy and is taxed; launch liquidity is exempt and locked.</p>
+        <p className="text-[13px] leading-relaxed text-muted">Buy and sell tax are independent (0-4%), validated on-chain, lowerable only. Tax is taken in token units on transfers from/to the single registered pair and sent to the FeeDistributor. Wallet-to-wallet transfers are untaxed. Example (spec): 1000 collected → protocol 100, creator 450, burn 180, holders 270. Rounding: protocol = floor(10%), creator & burn floor of remainder, holders get the remainder so buckets always sum exactly. Tax is taken in token units on pool→buyer transfers and distributed to the FeeDistributor. The launch LP position is locked.</p>
       </Panel>
       <Panel title="Dev Buy">
         <p className="text-[13px] leading-relaxed text-muted">Optional, one-shot, ≤ 4% (40,000,000 net tokens) for the creator, executed as a real swap in the pool (optionally in the same transaction as liquidity initialisation, right after trading opens). The cap applies only to this designated purchase. Public trading depends only on liquidity initialisation: invariant-tested and fork-tested with Dev Buy available, skipped and completed.</p>
@@ -61,7 +61,7 @@ export default function Docs() {
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-muted">
           <li>Contracts are unaudited; Slither/formal verification not run. Do not use with real funds.</li>
           <li>One pool per token (no multi-pair, avoids fragmentation). WBTC requires a configured Sepolia WBTC address (none canonical).</li>
-          <li>No limit orders / order book (no execution infrastructure). Market orders via Uniswap V2 router only.</li>
+          <li>No limit orders / order book (no execution infrastructure). Market orders via the Uniswap V3 SwapRouter02 only.</li>
           <li>Tax is paid in token units; fees are not auto-swapped to ETH (avoids sandwiches and swap risk).</li>
           <li>ENS resolves only through Sepolia ENS; wallet interaction graphs are not implemented.</li>
           <li>Mainnet is disabled everywhere; enabling it needs an explicit, separate authorisation and audit.</li>

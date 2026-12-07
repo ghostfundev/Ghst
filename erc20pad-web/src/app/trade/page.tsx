@@ -24,7 +24,7 @@ function Terminal() {
   if (!tokens.length) return <><ContractsBanner /><Panel><Empty title="No tradable tokens yet">Launch a token or wait for the indexer to pick up launches from the chain.</Empty></Panel></>;
   return (
     <div className="space-y-5">
-      <PageHeader title="Trade terminal" sub="Chart and order panel share one pool context: the token's single Uniswap V2 launch pool." />
+      <PageHeader title="Trade terminal" sub="Chart and order panel share one pool context: the token's single Uniswap V3 launch pool." />
       <ContractsBanner />
       <Panel>
         <div className="grid items-end gap-3 md:grid-cols-[1fr_2fr_auto]">

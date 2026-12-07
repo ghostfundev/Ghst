@@ -43,7 +43,7 @@ export default function Home() {
             <span className="text-muted">Trade it on a real pool.</span>
           </h1>
           <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-muted">
-            Fixed 1B supply, 0–4% buy and sell tax you choose, real Uniswap V2 liquidity with permanently locked LP, and an optional Dev Buy that never locks public trading.
+            Fixed 1B supply, 0–4% buy and sell tax you choose, a Uniswap V3 pool with permanently locked LP, and an optional Dev Buy that never locks public trading.
             Every number on this site is indexed from the chain.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -74,7 +74,7 @@ export default function Home() {
 
       <section className="grid gap-5 md:grid-cols-3">
         {[
-          ["Real liquidity", "100% of supply is paired with creator-supplied quote assets in a Uniswap V2 pool. No virtual reserves, no bonding curve. LP tokens are locked in a contract with no withdrawal function."],
+          ["Fixed $5k start valuation", "The pool opens at a fixed $5,000 FDV with a token-only ask position in a Uniswap V3 pool. No bonding curve. The LP position is locked in a contract with no withdrawal function."],
           ["Transparent tax", "Buy and sell tax are set at launch (max 4% each) and can only ever be lowered. 10% goes to the protocol; the other 90% is split creator / burn / holders as the creator chose."],
           ["Dev Buy ≠ lock", "The creator may buy up to 4% of supply through the pool. It is optional and never gates trading — the public can buy and sell the moment liquidity exists."],
         ].map(([t, d]) => (

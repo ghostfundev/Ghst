@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, KEYS, useLocalStore, type Settings } from "@/lib/stor
 export default function SettingsPage() {
   const [s, setS] = useLocalStore<Settings>(KEYS.settings, DEFAULT_SETTINGS);
   const v = { ...DEFAULT_SETTINGS, ...s };
-  const rows: [string, string | undefined][] = [["TokenFactory", cfg.factory], ["DevBuyController", cfg.devBuyController], ["LiquidityManager", cfg.liquidityManager], ["LaunchFeeManager", cfg.launchFeeManager], ["Uniswap V2 router", cfg.router], ["WETH", cfg.weth], ["USDC", cfg.usdc], ["WBTC", cfg.wbtc]];
+  const rows: [string, string | undefined][] = [["TokenFactory", cfg.factory], ["DevBuyController", cfg.devBuyController], ["LiquidityManager", cfg.liquidityManager], ["LaunchFeeManager", cfg.launchFeeManager], ["Uniswap V3 router", cfg.v3Router], ["WETH", cfg.weth], ["USDC", cfg.usdc], ["WBTC", cfg.wbtc]];
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader title="Settings" sub="Preferences are stored in this browser only." />
