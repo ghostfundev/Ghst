@@ -92,7 +92,7 @@ export function TradePanel({ token, initialSide = "buy" }: { token: string; init
       address: cfg.v3Router, abi: v3RouterAbi, functionName: "multicall", maxPriorityFeePerGas: tip,
       args: [deadline, [
         encodeFunctionData({ abi: v3RouterAbi, functionName: "exactInputSingle", args: [{ tokenIn: tokenAddr, tokenOut: cfg.weth, fee: POOL_FEE, recipient: cfg.v3Router, amountIn: parsed, amountOutMinimum: minOut, sqrtPriceLimitX96: ZERO }] }),
-        encodeFunctionData({ abi: v3RouterAbi, functionName: "unwrapWETH9", args: [minOut, address] }),
+        encodeFunctionData({ abi: v3RouterAbi, functionName: "unwrapWETH9", args: [minOut, address!] }),
       ]],
     };
   };
