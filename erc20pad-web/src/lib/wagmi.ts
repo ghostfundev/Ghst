@@ -17,4 +17,5 @@ export const wagmiConfig = createConfig({
   ],
   transports: { [sepolia.id]: http(cfg.rpcUrl) },
   ssr: true,
+  reconnectOnMount: true,
 });

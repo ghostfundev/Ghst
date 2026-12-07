@@ -30,15 +30,15 @@ const MORE = [
 ];
 
 export function ConnectButton() {
-  const { address, chainId, isConnected } = useAccount();
+  const { address, chainId, isConnected, status } = useAccount();
   const { disconnect } = useDisconnect();
   const { switchChain, isPending: switching } = useSwitchChain();
   const [picker, setPicker] = useState(false);
   if (!isConnected)
     return (
       <>
-        <Button variant="primary" size="sm" onClick={() => setPicker(true)}>
-          Connect wallet
+        <Button variant="primary" size="sm" loading={status === "reconnecting"} disabled={status === "reconnecting"} onClick={() => setPicker(true)}>
+          {status === "reconnecting" ? "Reconnecting…" : "Connect wallet"}
         </Button>
         <WalletPicker open={picker} onClose={() => setPicker(false)} />
       </>

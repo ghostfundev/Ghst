@@ -47,7 +47,7 @@ async function resizeLogo(file: File): Promise<string> {
 
 export default function CreatePage() {
   const router = useRouter();
-  const { address, chainId } = useAccount();
+  const { address, chainId, status: walletStatus } = useAccount();
   const { error: connectError } = useConnect();
   const { switchChain, error: switchError } = useSwitchChain();
   const client = usePublicClient();
@@ -188,7 +188,7 @@ export default function CreatePage() {
     setLaunchError("Your transaction was confirmed, but the launch is not showing on-chain yet. Open its launch page to check the status - do not pay again.");
   };
 
-  const btnLabel = !address ? "Connect wallet" : wrongNet ? "Switch to Sepolia" : busy ? "Launching…" : token ? "Resume launch" : "Launch Token";
+  const btnLabel = !address ? (walletStatus === "reconnecting" ? "Reconnecting…" : "Connect wallet") : wrongNet ? "Switch to Sepolia" : busy ? "Launching…" : token ? "Resume launch" : "Launch Token";
   const steps = [
     { label: "Token created", done: !!token, active: phase === "deploying" },
     { label: "Pool opened, LP locked, dev buy", done: phase === "verifying" || phase === "done", active: phase === "seeding" },
