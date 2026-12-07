@@ -15,6 +15,10 @@ export const MAX_TAX_BPS = 400;
 export const MAX_DEV_BUY_TOKENS = 40_000_000;
 export const PROTOCOL_BPS = 1000;
 export const LAUNCH_FEE_USD = 0.5;
+/** Fixed launch valuation of the V3 factory (`FDV_USD_1E18` is a constant in the contract). */
+export const START_FDV_USD = 5_000;
+/** UniV3 fee tier used by the ERC20PAD pool (1%). */
+export const POOL_FEE = 10_000;
 
 export const cfg = {
   chainId: CHAIN_ID,
@@ -27,6 +31,9 @@ export const cfg = {
   launchFeeManager: addr(process.env.NEXT_PUBLIC_LAUNCH_FEE_MANAGER),
   factoryDeployBlock: Number(process.env.NEXT_PUBLIC_FACTORY_DEPLOY_BLOCK || 0),
   router: addr(process.env.NEXT_PUBLIC_UNISWAP_V2_ROUTER) ?? ("0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3".toLowerCase() as Addr),
+  v3Router: addr(process.env.NEXT_PUBLIC_UNISWAP_V3_ROUTER) ?? ("0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E".toLowerCase() as Addr),
+  v3PositionManager: addr(process.env.NEXT_PUBLIC_UNISWAP_V3_NPM) ?? ("0x1238536071E1c677A632429e3655c799b22cDA52".toLowerCase() as Addr),
+  v3Factory: addr(process.env.NEXT_PUBLIC_UNISWAP_V3_FACTORY) ?? ("0x0227628f3F023bb0B980b67D528571c95c6DaC1c".toLowerCase() as Addr),
   weth: addr(process.env.NEXT_PUBLIC_WETH_ADDRESS) ?? ("0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14".toLowerCase() as Addr),
   usdc: addr(process.env.NEXT_PUBLIC_USDC_ADDRESS) ?? ("0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238".toLowerCase() as Addr),
   wbtc: addr(process.env.NEXT_PUBLIC_WBTC_ADDRESS),

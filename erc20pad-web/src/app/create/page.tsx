@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { erc20Abi, formatEther, keccak256, parseEventLogs, parseUnits, toBytes } from "viem";
+import { formatEther, keccak256, parseEventLogs, parseUnits, toBytes } from "viem";
 import { useAccount, useBalance, useConnect, usePublicClient, useReadContract, useSignMessage, useSwitchChain } from "wagmi";
 import { factoryAbi, feeManagerAbi } from "@/lib/abi";
-import { cfg, CHAIN_ID, contractsDeployed, LAUNCH_FEE_USD, MAX_DEV_BUY_TOKENS, QUOTES, TOTAL_SUPPLY } from "@/lib/config";
+import { cfg, CHAIN_ID, contractsDeployed, LAUNCH_FEE_USD, MAX_DEV_BUY_TOKENS, POOL_FEE, START_FDV_USD, TOTAL_SUPPLY } from "@/lib/config";
 import { friendlyError } from "@/lib/errors";
-import { fmtNum, fmtUsd } from "@/lib/format";
+import { fmtNum, fmtPrice, fmtUsd } from "@/lib/format";
 import { useApi, useTx } from "@/lib/hooks";
 import { KEYS, readStore, writeStore } from "@/lib/store";
 import { ConnectionStatus, ErrorState, OfflineNotice, UnavailableFeature } from "@/components/states";
@@ -73,10 +73,8 @@ export default function CreatePage() {
   useEffect(() => { writeStore("erc20pad.createDraft", d); }, [d]);
 
   const prices = useApi<any>("/api/prices", 30000);
-  const quote = QUOTES.find((q) => q.symbol === d.quote)!;
-  const isEth = quote.address === cfg.weth;
-  const quoteUsd = d.quote === "USDC" ? 1 : d.quote === "WETH" ? prices.data?.ethUsd : prices.data?.btcUsd;
-  const qDec = quote.decimals;
+  const ethUsd: number | undefined = prices.data?.ethUsd;
+  const startPriceUsd = START_FDV_USD / TOTAL_SUPPLY;
 
   const fee = useReadContract({ address: cfg.launchFeeManager, abi: feeManagerAbi, functionName: "quoteFeeWei", query: { enabled: !!cfg.launchFeeManager, refetchInterval: 20000 } });
   const feeWei = fee.data?.[0];
@@ -84,28 +82,21 @@ export default function CreatePage() {
 
   const buyBps = Math.round(Number(d.buyPct || 0) * 100);
   const holdersPct = 100 - Number(d.creatorPct || 0) - Number(d.burnPct || 0);
-  const liqNum = Number(d.liquidity || 0);
   const devNum = Number(d.devBuy || 0) * (d.devBuyOn ? 1 : 0);
-  const priceQuote = liqNum / TOTAL_SUPPLY;
-  const fdvUsd = quoteUsd ? liqNum * quoteUsd : null; // 100% of supply is in the pool
+  const fdvUsd = START_FDV_USD;
 
+  // Expected tokens at the fixed start price; the real fill is computed by the V3 pool.
   const dev = useMemo(() => {
-    if (!liqNum || !devNum) return { gross: 0, net: 0 };
-    const gross = (TOTAL_SUPPLY * devNum * 0.997) / (liqNum + devNum * 0.997);
+    if (!devNum || !ethUsd) return { gross: 0, net: 0 };
+    const gross = (devNum * ethUsd) / startPriceUsd;
     return { gross, net: gross * (1 - buyBps / 10000) };
-  }, [liqNum, devNum, buyBps]);
+  }, [devNum, ethUsd, buyBps, startPriceUsd]);
 
-  const maxDevQuote = useMemo(() => {
-    if (!liqNum) return 0;
-    const gross = MAX_DEV_BUY_TOKENS / (1 - buyBps / 10000);
-    return (liqNum * gross) / (0.997 * (TOTAL_SUPPLY - gross));
-  }, [liqNum, buyBps]);
+  const maxDevEth = ethUsd ? (MAX_DEV_BUY_TOKENS * startPriceUsd) / ethUsd : 0;
 
-  const toWei = (v: string) => { try { return v ? parseUnits(v, qDec) : BigInt(0); } catch { return BigInt(0); } };
-  const liqWei = toWei(d.liquidity);
-  const devWei = d.devBuyOn ? toWei(d.devBuy) : BigInt(0);
+  const devWei = (() => { try { return d.devBuyOn && d.devBuy ? parseUnits(d.devBuy, 18) : BigInt(0); } catch { return BigInt(0); } })();
   const feeWithHeadroom = feeWei ? (feeWei * BigInt(102)) / BigInt(100) : undefined;
-  const ethNeeded = feeWithHeadroom !== undefined ? feeWithHeadroom + (isEth ? liqWei + devWei : BigInt(0)) : undefined;
+  const ethNeeded = feeWithHeadroom !== undefined ? feeWithHeadroom + devWei : undefined;
   const shortFunds = !!bal.data && ethNeeded !== undefined && bal.data.value < ethNeeded;
 
   const nameErr = !d.name.trim() ? "Enter a name for your token." : d.name.length > 48 ? "The name is too long (max 48 characters)." : "";
@@ -113,10 +104,9 @@ export default function CreatePage() {
   const errors: string[] = [];
   if (nameErr) errors.push(nameErr);
   if (tickerErr) errors.push(`Ticker: ${tickerErr.toLowerCase()}`);
-  if (!quote.address) errors.push(`${d.quote} is not available on this network. Choose another asset.`);
-  if (!(liqNum > 0)) errors.push(`Enter the ${d.quote} liquidity you will put in the pool.`);
-  if (d.devBuyOn && (!(Number(d.devBuy) > 0) || dev.net > MAX_DEV_BUY_TOKENS)) errors.push("Dev buy must be above 0 and at most 4% of supply.");
-  if (shortFunds) errors.push("Your wallet does not have enough ETH for the fee, liquidity and dev buy.");
+  if (d.devBuyOn && !(Number(d.devBuy) > 0)) errors.push("Enter the ETH amount for the dev buy, or turn it off.");
+  if (d.devBuyOn && dev.net > MAX_DEV_BUY_TOKENS) errors.push("Dev buy is above the 4% cap at this ETH price. Lower the amount.");
+  if (shortFunds) errors.push("Your wallet does not have enough ETH for the launch fee and dev buy.");
 
   const busy = phase === "deploying" || phase === "seeding" || phase === "verifying";
   const wrongNet = !!address && chainId !== CHAIN_ID;
@@ -156,7 +146,7 @@ export default function CreatePage() {
         address: cfg.factory!,
         abi: factoryAbi,
         functionName: "createToken",
-        args: [{ name: d.name.trim(), symbol: d.symbol.trim(), quote: quote.address!, buyTaxBps: buyBps, sellTaxBps: Math.round(Number(d.sellPct || 0) * 100), creatorBps: Math.round(Number(d.creatorPct) * 100), burnBps: Math.round(Number(d.burnPct) * 100), holderBps: Math.round(holdersPct * 100) }],
+        args: [{ name: d.name.trim(), symbol: d.symbol.trim(), quote: cfg.weth, buyTaxBps: buyBps, sellTaxBps: Math.round(Number(d.sellPct || 0) * 100), creatorBps: Math.round(Number(d.creatorPct) * 100), burnBps: Math.round(Number(d.burnPct) * 100), holderBps: Math.round(holdersPct * 100) }],
         value: feeWithHeadroom,
       });
       if (!receipt) { setPhase("idle"); setLaunchError("The token was not deployed, so nothing was created and no liquidity was touched. You can try again."); return; }
@@ -170,34 +160,16 @@ export default function CreatePage() {
       writeStore(KEYS.drafts, drafts);
     }
 
-    if (!isEth && quote.address) {
-      try {
-        const [allowance, tokenBal] = await Promise.all([
-          client!.readContract({ address: quote.address, abi: erc20Abi, functionName: "allowance", args: [address, cfg.factory!] }) as Promise<bigint>,
-          client!.readContract({ address: quote.address, abi: erc20Abi, functionName: "balanceOf", args: [address] }) as Promise<bigint>,
-        ]);
-        if (tokenBal < liqWei + devWei) { setPhase("deployed"); setLaunchError(`Not enough ${quote.symbol} in your wallet for liquidity${devWei ? " and dev buy" : ""}. Nothing was sent.`); return; }
-        if (allowance < liqWei + devWei) {
-          const r = await tx.run(`Approve ${quote.symbol}`, { address: quote.address, abi: erc20Abi, functionName: "approve", args: [cfg.factory!, liqWei + devWei] });
-          if (!r) { setPhase("deployed"); setLaunchError("The approval was not completed, so liquidity was not added. Your token exists - you can resume below."); return; }
-        }
-      } catch {
-        setPhase("deployed");
-        setLaunchError("Could not read your wallet balance from the network. Check your connection and resume.");
-        return;
-      }
-    }
-
     setPhase("seeding");
-    const minDev = devWei > BigInt(0) ? BigInt(Math.floor(dev.net * 1e18 * 0.99)) : BigInt(0);
-    const receipt2 = await tx.run("Open trading (pool, liquidity, LP lock, dev buy)", {
+    const minDev = devWei > BigInt(0) ? (BigInt(Math.floor(dev.net)) * BigInt(10) ** BigInt(18) * BigInt(98)) / BigInt(100) : BigInt(0);
+    const receipt2 = await tx.run("Open trading (pool, ask position, LP lock, dev buy)", {
       address: cfg.factory!,
       abi: factoryAbi,
       functionName: "initializeLiquidity",
-      args: [t, liqWei, devWei, minDev, devWei === BigInt(0)],
-      value: isEth ? liqWei + devWei : BigInt(0),
+      args: [t, devWei, minDev, devWei === BigInt(0)],
+      value: devWei,
     });
-    if (!receipt2) { setPhase("deployed"); setLaunchError("Liquidity was not added. Your token exists and nothing else was spent - resume from here or from its launch page."); return; }
+    if (!receipt2) { setPhase("deployed"); setLaunchError("Trading was not opened. Your token exists and nothing else was spent - resume from here or from its launch page."); return; }
 
     setPhase("verifying");
     fetch("/api/indexer", { method: "POST" }).catch(() => {});
@@ -218,11 +190,11 @@ export default function CreatePage() {
   const btnLabel = !address ? "Connect wallet" : wrongNet ? "Switch to Sepolia" : busy ? "Launching…" : token ? "Resume launch" : "Launch Token";
   const steps = [
     { label: "Token created", done: !!token, active: phase === "deploying" },
-    { label: "Pool, liquidity, LP locked, dev buy", done: phase === "verifying" || phase === "done", active: phase === "seeding" },
+    { label: "Pool opened, LP locked, dev buy", done: phase === "verifying" || phase === "done", active: phase === "seeding" },
     { label: "Verified on-chain", done: phase === "done", active: phase === "verifying" },
   ];
   const showProgress = busy || !!token || !!launchError;
-  const txCount = isEth ? 2 : 3;
+  const txCount = 2;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -230,7 +202,7 @@ export default function CreatePage() {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight">Launch a token</h1>
-          <p className="mt-1 text-[13px] text-muted">Fixed supply, real liquidity, locked LP. Fill in the details and launch.</p>
+          <p className="mt-1 text-[13px] text-muted">Fixed supply, fixed $5k start valuation, locked LP. Fill in the details and launch.</p>
         </div>
         <ConnectionStatus />
       </div>
@@ -283,30 +255,18 @@ export default function CreatePage() {
 
           <hr className="border-line" />
 
-          {/* 2 · Liquidity */}
+          {/* 2 · Fixed launch valuation */}
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="label">Initial liquidity</span>
-              <div className="flex gap-1.5">
-                {QUOTES.map((q) => (
-                  <button key={q.symbol} disabled={!q.address} onClick={() => set("quote", q.symbol)} data-active={d.quote === q.symbol} className="chip !h-8 !px-3 text-[12px]" title={q.address ? q.note : `${q.symbol} is not configured on this network`}>
-                    {q.symbol}
-                  </button>
-                ))}
-              </div>
+            <span className="label">Launch valuation</span>
+            <div className="neu-inset grid grid-cols-3 gap-3 rounded-[12px] p-4 text-[12.5px]">
+              <div><div className="label">Start FDV</div><div className="mono mt-1 text-[15px]">{fmtUsd(START_FDV_USD)}</div></div>
+              <div><div className="label">Start price</div><div className="mono mt-1 text-[15px]">{fmtPrice(startPriceUsd)}</div></div>
+              <div><div className="label">Supply</div><div className="mono mt-1 text-[15px]">1B</div></div>
             </div>
-            <div className="relative">
-              <Input inputMode="decimal" className="pr-16" value={d.liquidity} onChange={(e) => set("liquidity", e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0.0" aria-label={`Liquidity amount in ${d.quote}`} />
-              <span className="mono pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[12px] text-faint">{d.quote}</span>
-            </div>
-            <div className="mono flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-faint">
-              <span>Supply 1,000,000,000</span>
-              <span>Price {liqNum ? `${priceQuote.toPrecision(4)} ${d.quote}` : "—"}</span>
-              <span>FDV {fmtUsd(fdvUsd)}</span>
-            </div>
-            <p className="text-[11.5px] text-faint">
-              {quoteUsd ? `≈ ${fmtUsd(liqNum * quoteUsd)} at ${fmtUsd(quoteUsd)} per ${d.quote}. ` : ""}
-              This is real liquidity paired with 100% of supply. The LP is locked forever and cannot be withdrawn.
+            <p className="text-[11.5px] leading-relaxed text-faint">
+              The start valuation is a fixed constant in the contract and cannot be changed by anyone. There is no liquidity deposit:
+              the pool opens with a token-only ask position (fee {POOL_FEE / 10000}%) and the LP is locked forever in the LiquidityManager.
+              You only pay the launch fee{ethUsd ? ` (${fmtUsd(LAUNCH_FEE_USD)})` : ""} and gas.
             </p>
           </div>
 
@@ -319,14 +279,15 @@ export default function CreatePage() {
             {d.devBuyOn && (
               <>
                 <div className="relative">
-                  <Input inputMode="decimal" className="pr-16" value={d.devBuy} onChange={(e) => set("devBuy", e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0.0" aria-label={`Dev buy amount in ${d.quote}`} />
-                  <span className="mono pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[12px] text-faint">{d.quote}</span>
+                  <Input inputMode="decimal" className="pr-16" value={d.devBuy} onChange={(e) => set("devBuy", e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0.0" aria-label="Dev buy amount in ETH" />
+                  <span className="mono pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[12px] text-faint">ETH</span>
                 </div>
                 <div className="mono flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-faint">
-                  <span>You receive ≈ {fmtNum(dev.net, 0)} tokens</span>
-                  <span className={dev.net > MAX_DEV_BUY_TOKENS ? "text-down" : ""}>{((dev.net / TOTAL_SUPPLY) * 100).toFixed(3)}% of supply (cap 4%)</span>
-                  {liqNum > 0 && <span>Max here ≈ {maxDevQuote.toPrecision(4)} {d.quote}</span>}
+                  <span>You receive ≈ {ethUsd ? fmtNum(dev.net, 0) : "…"} tokens</span>
+                  <span className={dev.net > MAX_DEV_BUY_TOKENS ? "text-down" : ""}>{ethUsd ? ((dev.net / TOTAL_SUPPLY) * 100).toFixed(3) : "…"}% of supply (cap 4%)</span>
+                  {ethUsd ? <span>≈ max {maxDevEth.toPrecision(4)} ETH</span> : null}
                 </div>
+                <p className="text-[11px] text-faint">Estimated at the start price; the actual fill is computed by the pool and can differ slightly.</p>
               </>
             )}
           </div>
@@ -362,13 +323,12 @@ export default function CreatePage() {
           <div className="space-y-2">
             <dl className="mono space-y-1.5 text-[12px]">
               <div className="flex justify-between gap-3"><dt className="text-faint">Launch fee</dt><dd>{feeWei ? `${Number(formatEther(feeWei)).toFixed(6)} ETH` : fee.error ? "unavailable right now" : "…"}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-faint">Liquidity</dt><dd>{liqNum ? `${d.liquidity} ${d.quote}` : "—"}</dd></div>
-              {devNum > 0 && <div className="flex justify-between gap-3"><dt className="text-faint">Dev buy</dt><dd>{d.devBuy} {d.quote}</dd></div>}
+              {devNum > 0 && <div className="flex justify-between gap-3"><dt className="text-faint">Dev buy</dt><dd>{d.devBuy} ETH</dd></div>}
               <div className="flex justify-between gap-3 border-t border-line pt-2"><dt className="text-faint">Network gas</dt><dd>paid in ETH at confirmation</dd></div>
             </dl>
             {feeWei && ethUsd1e18 ? <p className="text-[11.5px] text-faint">Launch fee ≈ ${(Number(formatEther(feeWei)) * Number(ethUsd1e18) / 1e18).toFixed(2)} (reference {fmtUsd(LAUNCH_FEE_USD)})</p> : null}
             <p className="text-[11.5px] leading-relaxed text-faint">
-              You will confirm {txCount} transaction{txCount > 1 ? "s" : ""} in your wallet{isEth ? "" : " (approve first)"} plus an optional signature for your logo and links. Nothing is spent until you confirm each one.
+              You will confirm {txCount} transaction{txCount > 1 ? "s" : ""} in your wallet plus an optional signature for your logo and links. Nothing is spent until you confirm each one.
             </p>
           </div>
 
