@@ -12,6 +12,7 @@ import { useApi, useTx } from "@/lib/hooks";
 import { KEYS, readStore, writeStore } from "@/lib/store";
 import { ConnectionStatus, ErrorState, OfflineNotice, UnavailableFeature } from "@/components/states";
 import { TxStatus } from "@/components/TxStatus";
+import { WalletPicker } from "@/components/WalletPicker";
 import { Button, Field, Input, Spinner, TextArea, TokenLogo } from "@/components/ui";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -47,7 +48,7 @@ async function resizeLogo(file: File): Promise<string> {
 export default function CreatePage() {
   const router = useRouter();
   const { address, chainId } = useAccount();
-  const { connect, connectors, error: connectError } = useConnect();
+  const { error: connectError } = useConnect();
   const { switchChain, error: switchError } = useSwitchChain();
   const client = usePublicClient();
   const { signMessageAsync } = useSignMessage();
@@ -60,6 +61,7 @@ export default function CreatePage() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [meta, setMeta] = useState<"idle" | "signing" | "saved" | "skipped">("idle");
+  const [picker, setPicker] = useState(false);
   const tx = useTx();
   const set = (k: keyof Draft, v: any) => setD((p) => ({ ...p, [k]: v }));
 
@@ -139,8 +141,7 @@ export default function CreatePage() {
     setLaunchError(null);
     setAttempted(true);
     if (!address) {
-      if (!connectors.length) return setLaunchError("No browser wallet was detected. Install or unlock a wallet extension, then try again.");
-      connect({ connector: connectors[0] });
+      setPicker(true);
       return;
     }
     if (chainId !== CHAIN_ID) return switchChain({ chainId: CHAIN_ID });
@@ -225,6 +226,7 @@ export default function CreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl">
+      <WalletPicker open={picker} onClose={() => setPicker(false)} />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-semibold tracking-tight">Launch a token</h1>

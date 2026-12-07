@@ -12,9 +12,12 @@
   },
   "dependencies": {
     "@chainlink/contracts": "^1.2.0",
+    "@coinbase/wallet-sdk": "^4.4.0",
+    "@metamask/sdk": "^0.34.0",
     "@neondatabase/serverless": "^1.0.2",
     "@openzeppelin/contracts": "^5.1.0",
     "@tanstack/react-query": "^5.108.4",
+    "@walletconnect/ethereum-provider": "^2.26.1",
     "dotenv": "17.3.1",
     "drizzle-orm": "0.45.2",
     "lightweight-charts": "^4.2.3",
