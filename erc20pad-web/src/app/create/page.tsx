@@ -104,6 +104,7 @@ export default function CreatePage() {
   const errors: string[] = [];
   if (nameErr) errors.push(nameErr);
   if (tickerErr) errors.push(`Ticker: ${tickerErr.toLowerCase()}`);
+  if (holdersPct < 0 || Number(d.creatorPct) < 0 || Number(d.burnPct) < 0) errors.push("Creator + burn split cannot exceed 100%.");
   if (d.devBuyOn && !(Number(d.devBuy) > 0)) errors.push("Enter the ETH amount for the dev buy, or turn it off.");
   if (d.devBuyOn && dev.net > MAX_DEV_BUY_TOKENS) errors.push("Dev buy is above the 4% cap at this ETH price. Lower the amount.");
   if (shortFunds) errors.push("Your wallet does not have enough ETH for the launch fee and dev buy.");
@@ -294,6 +295,29 @@ export default function CreatePage() {
 
           <hr className="border-line" />
 
+          {/* 3b · Fee split (of the 90% remaining after the 10% protocol cut) */}
+          <div className="space-y-3">
+            <span className="label">Tax split <span className="normal-case tracking-normal text-faint">(of the 90% after the 10% protocol cut)</span></span>
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Creator %">
+                <Input inputMode="decimal" value={d.creatorPct} onChange={(e) => set("creatorPct", e.target.value.replace(/[^0-9.]/g, ""))} />
+              </Field>
+              <Field label="Burn %">
+                <Input inputMode="decimal" value={d.burnPct} onChange={(e) => set("burnPct", e.target.value.replace(/[^0-9.]/g, ""))} />
+              </Field>
+              <Field label="Holders % (auto)">
+                <Input readOnly value={holdersPct} />
+              </Field>
+            </div>
+            <div className="mono flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-faint">
+              <span>Protocol 10%</span>
+              <span>Creator {(0.9 * Number(d.creatorPct || 0)).toFixed(1)}%</span>
+              <span>Burn {(0.9 * Number(d.burnPct || 0)).toFixed(1)}%</span>
+              <span>Holders {(0.9 * Math.max(0, holdersPct)).toFixed(1)}%</span>
+            </div>
+          </div>
+
+          <hr className="border-line" />
           {/* 4 · Live preview */}
           <div>
             <div className="label mb-2">Preview</div>
