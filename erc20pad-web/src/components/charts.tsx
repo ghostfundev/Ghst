@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/lib/hooks";
 import { createDatafeed } from "@/lib/datafeed";
 import { fmtPrice, fmtUsd, timeAgo } from "@/lib/format";
-import { Chips, DataStatus, Notice, Skeleton } from "./ui";
+import { Chips, DataStatus, Skeleton } from "./ui";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -165,11 +165,6 @@ export function TVChart({ token, name, height = 520 }: { token: string; name: st
       {lib === "ready" && <div ref={ref} style={{ height }} className="neu-inset overflow-hidden" />}
       {lib === "missing" && (
         <div className="space-y-4">
-          <Notice title="TradingView Advanced Charts not installed - using lightweight-charts">
-            This pool&apos;s real indexed OHLCV is charted with <b>lightweight-charts</b> (TradingView&apos;s open-source library, Apache-2.0).
-            To switch to Advanced Charts, request access at tradingview.com/advanced-charts and copy its <span className="mono">charting_library</span> folder
-            into <span className="mono">public/charting_library/</span> - the app picks it up automatically. No synthetic candles, no gap filling.
-          </Notice>
           <LWChart token={token} unit={unit} interval={interval} height={height} />
           <CandleTable bars={data?.bars} unit={unit} />
         </div>
